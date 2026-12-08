@@ -174,3 +174,10 @@ python3 macos/tests/test_tray_menu.py
 - The login token lives in the **login keychain** (generic password, service `gemini` / account `antigravity`) instead of Windows credentials. A keychain access prompt may appear once on the first save.
 - If both the `Antigravity` (new) and `Antigravity IDE` (old) data folders exist, switching replaces **both**, and saving snapshots the one that has `state.vscdb`.
 - `aliases.json` is the same file (repository root) used by the Windows version.
+
+## More tools
+
+- [Web Pilot](https://github.com/Bonnate/web-pilot): let AI coding agents use your own logged-in Chrome (MCP + extension)
+- [Claude Account Switcher](https://github.com/Bonnate/claude-account-tray): switch Claude desktop and Claude Code accounts from the tray
+- [Claude Session Move](https://github.com/Bonnate/claude-session-share): move Claude Code sessions between accounts
+- [Instagram Downloader](https://github.com/Bonnate/instagram-downloader): library, CLI and MCP server
