@@ -1,0 +1,22 @@
+{
+  "name": "gemini-cli-account-supervisor-mcp",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "description": "A local MCP supervisor that runs the official Antigravity CLI (agy) with Google account sign-in and saved-session continuation. No API key required.",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "doctor": "node scripts/doctor.mjs",
+    "login": "node scripts/login.mjs",
+    "accounts": "node scripts/accounts.mjs",
+    "mcp": "node scripts/mcp-call.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "zod": "4.6.2"
+  },
+  "devDependencies": {
+    "@google/gemini-cli": "0.72.1"
+  }
+}

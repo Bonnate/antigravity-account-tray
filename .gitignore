@@ -1,0 +1,32 @@
+# Temporary & Log Files
+*.log
+*.tmp
+*.bak
+*.agm-tmp
+
+# macOS venv / caches / built menu bar app
+macos/.venv/
+macos/AntigravityAccountTray.app/
+__pycache__/
+*.pyc
+
+# OS / Editor Files
+.vscode/
+.idea/
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# Local personal account settings, session vaults, runtime state & generated media
+subscriptions.json
+.gflow_session_vault/
+.pool_state.json
+gflow-output/
+
+# Local verification records
+cli-mcp/docs/verification*
+cli-mcp/docs/test-results*
+cli-mcp/docs/quota-live-verification.json
+aliases.json

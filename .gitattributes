@@ -1,0 +1,3 @@
+# Keep macOS scripts LF (CRLF breaks the shebang)
+macos/*.sh text eol=lf
+macos/*.py text eol=lf
