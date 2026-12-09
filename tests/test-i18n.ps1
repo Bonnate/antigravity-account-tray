@@ -37,7 +37,7 @@ Check ($placeholderMismatch.Count -eq 0) 'placeholders match across languages' (
 
 # 2) Every key used in code exists
 $usedKeys = @()
-foreach ($file in @('tray.ps1', 'unified-cli.ps1')) {
+foreach ($file in @('tray.ps1', 'unified-cli.ps1', 'imagen-tray.ps1')) {
     $src = [IO.File]::ReadAllText((Join-Path $root $file), [Text.Encoding]::UTF8)
     $usedKeys += @([regex]::Matches($src, "\bT\s+'([A-Za-z0-9_.]+)'") | ForEach-Object { $_.Groups[1].Value })
 }
@@ -102,7 +102,7 @@ $menu.Dispose()
 # 4) Hangul string literals (token based, comments excluded)
 $hangul = '[\uac00-\ud7a3\u1100-\u11ff\u3131-\u318e]'
 $allowed = @()  # no intentional exceptions
-foreach ($file in @('tray.ps1', 'unified-cli.ps1')) {
+foreach ($file in @('tray.ps1', 'unified-cli.ps1', 'imagen-tray.ps1')) {
     $tokens = $null; $errors = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root $file), [ref]$tokens, [ref]$errors)
     Check ($errors.Count -eq 0) "$file parses without errors" (($errors | ForEach-Object { "$($_.Extent.StartLineNumber): $($_.Message)" }) -join '; ')

@@ -63,7 +63,7 @@ try {
   let result;
   switch (command) {
     case 'snapshot': result = catalog.snapshot(); break;
-    case 'sync': result = catalog.sync(); break;
+    case 'sync': result = catalog.sync({ restore: args }); break;
     case 'select': result = store.select(args[0]); break;
     case 'rename': result = catalog.rename(args[0],args[1]); break;
     case 'set-subscription': result = catalog.setSubscription(args[0], args[1] ?? ''); break;

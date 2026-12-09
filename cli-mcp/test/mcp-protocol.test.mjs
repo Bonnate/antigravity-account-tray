@@ -88,7 +88,7 @@ test("local MCP stdio handshake lists the fixed-model tools and serves health", 
       "gemini_wait",
     ];
     assert.deepEqual(names, [...geminiNames, ...geminiNames.map(name => name.replace('gemini_', 'claude_'))].sort());
-    assert.deepEqual(tools.tools.find((tool) => tool.name === "gemini_dispatch").inputSchema.properties.model.enum, ['gemini-3.1-pro-high', 'claude-sonnet-4-6', 'claude-opus-4-6-thinking']);
+    assert.deepEqual(tools.tools.find((tool) => tool.name === "gemini_dispatch").inputSchema.properties.model.enum, ['gemini-4-hydrogen-high', 'claude-sonnet-4-6', 'claude-opus-4-6-thinking']);
     assert.deepEqual(tools.tools.find((tool) => tool.name === "claude_continue").inputSchema.properties.model.enum, ['claude-sonnet-4-6', 'claude-opus-4-6-thinking']);
     assert.equal(tools.tools.find((tool) => tool.name === "gemini_dispatch").inputSchema.properties.max_account_switches.maximum, 100);
 

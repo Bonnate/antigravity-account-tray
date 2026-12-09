@@ -41,6 +41,8 @@ public class CredMan {
   public static extern bool CredReadW(string target, int type, int flags, out IntPtr cred);
   [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
   public static extern bool CredWriteW(ref CREDENTIAL cred, int flags);
+  [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+  public static extern bool CredDeleteW(string target, int type, int flags);
   [DllImport("advapi32.dll")]
   public static extern void CredFree(IntPtr cred);
   [DllImport("shell32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
@@ -143,6 +145,13 @@ function Write-CredBlob([byte[]]$Blob) {
         $cred.UserName = 'antigravity'
         if (-not [CredMan]::CredWriteW([ref]$cred, 0)) { throw (T 'err.credWrite') }
     } finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($handle) }
+}
+
+function Remove-CredBlob {
+    if (-not [CredMan]::CredDeleteW($CredTarget, 1, 0)) {
+        $code = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        if ($code -ne 1168) { throw (T 'err.credWrite') }  # 1168 = there was nothing to remove
+    }
 }
 
 # Check that the token bytes look like an Antigravity login token (JSON: id_token or access_token/refresh_token).
@@ -508,13 +517,18 @@ function Switch-Profile([string]$Name, [switch]$Graceful) {
     catch { throw (T 'err.profileTokenDpapi' $Name) }
     if (-not (Test-TokenBlob $blob)) { throw (T 'err.profileTokenInvalid' $Name) }
 
+    # Antigravity keeps rewriting the stored login (access token, writer id, plan metadata).
+    # Capture its latest value only after the app has stopped, before another account replaces it.
+    if ($Graceful) { Stop-Antigravity -Graceful } else { Stop-Antigravity }
+    [void](Save-LiveAccount)
+    $blob = [System.Security.Cryptography.ProtectedData]::Unprotect([System.IO.File]::ReadAllBytes($tokenFile), $null, 'CurrentUser')
+
     # Record the last-used time of the previously active account (it becomes inactive with this switch)
     $oldActive = Get-ActiveProfile
     if ($oldActive -and (Test-Path (Join-Path $ProfilesPath $oldActive))) {
         Set-ProfileLastUsed $oldActive (Get-Date)
     }
 
-    if ($Graceful) { Stop-Antigravity -Graceful } else { Stop-Antigravity }
     Start-Sleep -Seconds 2
 
     # Crash-safe replace: move the original to a temporary name and restore it if the copy fails
@@ -557,11 +571,113 @@ function Switch-Profile([string]$Name, [switch]$Graceful) {
     Set-ActiveProfile $Name
     Set-ProfileLastUsed $Name (Get-Date)
     Start-Sleep -Seconds 1
-    Start-Process 'explorer.exe' -ArgumentList "`"$ExePath`""
+    Start-AntigravityApp
+}
+
+function Start-AntigravityApp {
+    if ($ExePath) { Start-Process 'explorer.exe' -ArgumentList "`"$ExePath`"" }
+}
+
+# --- Keeping saved logins current ---
+# The login Antigravity is using right now, or $null when signed out.
+function Get-LiveLogin {
+    try { $blob = Read-CredBlob } catch { return $null }
+    $doc = ConvertFrom-TokenBlobJson $blob
+    if ($null -eq $doc) { return $null }
+    if (-not (Get-FirstNonEmptyProperty @((Get-TokenObject $doc), $doc) @('refresh_token', 'refreshToken'))) { return $null }
+    $email = Get-CredEmail $blob
+    if (-not $email) { $email = Get-AccessTokenEmail $blob }
+    if (-not $email -or $email -in @('.', '..') -or $email -match '[\\/:*?"<>|]') { return $null }
+    return [pscustomobject]@{ Email = $email; Blob = $blob }
+}
+
+# Writes the saved login of a profile, only when it differs. The folder is created for a new account.
+function Save-ProfileLogin([string]$Email, [byte[]]$Blob) {
+    $target = Join-Path $ProfilesPath $Email
+    $file = Join-Path $target 'credential.blob'
+    if (Test-Path -LiteralPath $file) {
+        try {
+            $old = [System.Security.Cryptography.ProtectedData]::Unprotect([System.IO.File]::ReadAllBytes($file), $null, 'CurrentUser')
+            if ([Convert]::ToBase64String($old) -eq [Convert]::ToBase64String($Blob)) { return 'SAME' }
+        } catch {}
+        $result = 'UPDATED'
+    } else {
+        $result = 'CREATED'
+        New-Item -ItemType Directory -Path $target -Force | Out-Null
+        if (Test-Path -LiteralPath $UserDataPath) { Copy-ProfileData $UserDataPath $target }
+        Set-ProfileLastUsed $Email (Get-Date)
+    }
+    $enc = [System.Security.Cryptography.ProtectedData]::Protect($Blob, $null, 'CurrentUser')
+    $temporary = "$file.tmp"
+    [System.IO.File]::WriteAllBytes($temporary, $enc)
+    Move-Item -LiteralPath $temporary -Destination $file -Force
+    return $result
+}
+
+# Saves whatever account is signed in right now. Returns its email, or '' when signed out.
+function Save-LiveAccount {
+    $live = Get-LiveLogin
+    if (-not $live) { return '' }
+    [void](Save-ProfileLogin $live.Email $live.Blob)
+    return $live.Email
+}
+
+# Background refresh: update an already saved account and follow sign-ins made inside the app.
+# It never adds an account by itself.
+function Sync-ActiveLogin {
+    $live = Get-LiveLogin
+    if (-not $live) { return $false }
+    if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $ProfilesPath $live.Email) 'credential.blob'))) { return $false }
+    [void](Save-ProfileLogin $live.Email $live.Blob)
+    if ((Get-ActiveProfile) -eq $live.Email) { return $false }
+    Set-ActiveProfile $live.Email
+    return $true
+}
+
+# --- Adding an account with Antigravity's own sign-in screen ---
+$script:AddAccount = $null
+
+# Keeps the current account saved, empties the stored login and restarts the app so it asks to sign in.
+# Signing out inside the app is deliberately not used.
+function Start-AccountSignIn {
+    if (-not $ExePath) { throw (T 'err.exeNotFound') }
+    Stop-Antigravity
+    $live = Get-LiveLogin
+    if ($live) { [void](Save-ProfileLogin $live.Email $live.Blob) }
+    $previousBlob = $null
+    try { $previousBlob = Read-CredBlob } catch {}
+    $script:AddAccount = [pscustomobject]@{ Started = Get-Date; PreviousBlob = $previousBlob; PreviousProfile = (Get-ActiveProfile) }
+    Remove-CredBlob
+    Start-AntigravityApp
+}
+
+# Returns the email once the new sign-in has been stored by the app, otherwise ''.
+function Complete-AccountSignIn {
+    if (-not $script:AddAccount) { return '' }
+    $live = Get-LiveLogin
+    if (-not $live) { return '' }
+    [void](Save-ProfileLogin $live.Email $live.Blob)
+    Set-ActiveProfile $live.Email
+    Set-ProfileLastUsed $live.Email (Get-Date)
+    $script:AddAccount = $null
+    return $live.Email
+}
+
+# Gives up on adding: put the previous login back (unless a new one has appeared meanwhile).
+function Stop-AccountSignIn {
+    $pending = $script:AddAccount
+    if (-not $pending) { return }
+    $script:AddAccount = $null
+    if (Get-LiveLogin) { return }
+    if (-not $pending.PreviousBlob) { return }
+    Stop-Antigravity
+    Write-CredBlob $pending.PreviousBlob
+    if ($pending.PreviousProfile) { Set-ActiveProfile $pending.PreviousProfile }
+    Start-AntigravityApp
 }
 
 # Save account: determine the email from the current credential, then save under a folder named by email.
-# If it already exists, it is left as is.
+# If it already exists, its saved login is replaced with the current one.
 function Save-CurrentAccount {
     param([scriptblock]$Prompter)
     if (-not (Test-Path $UserDataPath)) { throw (T 'err.userDataNotFound') }
@@ -577,9 +693,9 @@ function Save-CurrentAccount {
     if ($email -in @('.', '..') -or $email -match '[\\/:*?"<>|]') { throw (T 'err.emailInvalidFolder' $email) }
     $target = Join-Path $ProfilesPath $email
     if ((Test-Path $target) -and (Test-Path (Join-Path $target 'credential.blob'))) {
-        # An already saved account is not overwritten; it is ignored
+        [void](Save-ProfileLogin $email $blob)
         Set-ActiveProfile $email
-        return 'ALREADY_EXISTS'
+        return 'UPDATED'
     }
     if (-not (Test-Path $ProfilesPath)) { New-Item -ItemType Directory -Path $ProfilesPath -Force | Out-Null }
     $enc = [System.Security.Cryptography.ProtectedData]::Protect($blob, $null, 'CurrentUser')
@@ -1024,6 +1140,7 @@ function Update-SwitchMenuItems($menu) {
 function Build-NativeMenu { Build-UnifiedNativeMenu | Out-Null }
 
 . (Join-Path $AppDir 'unified-cli.ps1')
+. (Join-Path $AppDir 'imagen-tray.ps1')
 
 if (-not $NoRun) {
     $script:notify.Add_MouseClick({
@@ -1044,10 +1161,22 @@ if (-not $NoRun) {
     if (Get-Command Start-UnifiedQuotaAutoRefreshTimer -ErrorAction SilentlyContinue) { Start-UnifiedQuotaAutoRefreshTimer }
     if (Get-Command Start-IdeAutoSwitchTimer -ErrorAction SilentlyContinue) { Start-IdeAutoSwitchTimer }
 
+    $loginSync = New-Object System.Windows.Forms.Timer
+    $loginSync.Interval = 60000
+    $loginSync.Add_Tick({ try { if (-not $script:AddAccount -and (Sync-ActiveLogin)) { Update-Tooltip } } catch {} })
+    try { [void](Sync-ActiveLogin) } catch {}
+    $loginSync.Start()
+    $imagenTimer = New-Object System.Windows.Forms.Timer
+    $imagenTimer.Interval = 1000
+    $imagenTimer.Add_Tick({ try { Step-ImagenJobs } catch {} })
+    $imagenTimer.Start()
+
     $script:AppContext = New-Object System.Windows.Forms.ApplicationContext
     [System.Windows.Forms.Application]::Run($script:AppContext)
     if (Get-Command Stop-UnifiedQuotaAutoRefreshTimer -ErrorAction SilentlyContinue) { Stop-UnifiedQuotaAutoRefreshTimer }
     if (Get-Command Stop-IdeAutoSwitchTimer -ErrorAction SilentlyContinue) { Stop-IdeAutoSwitchTimer }
+    $loginSync.Stop(); $loginSync.Dispose()
+    $imagenTimer.Stop(); $imagenTimer.Dispose(); Stop-ImagenJobs
     $script:notify.Visible = $false
     $script:notify.Dispose()
     if ($mutex) { $mutex.ReleaseMutex() }

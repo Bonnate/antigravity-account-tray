@@ -72,6 +72,11 @@ test('refresh preserves an explicitly archived CLI registration without reimport
     assert.equal(ctx.catalog.snapshot().readyCLICount,0);
   }
   assert.equal(readFileSync(path.join(dir,'token.json'),'utf8'),nativeBefore);
+  const again=ctx.catalog.sync({restore:['archived@example.invalid']});
+  assert.equal(again.added,1);
+  const row=ctx.catalog.snapshot().accounts.find(row=>row.email==='archived@example.invalid');
+  assert.ok(row.cliAccountId);assert.equal(row.cliReady,true);
+  assert.equal(ctx.catalog.sync({restore:['archived@example.invalid']}).updated,1);
 });
 test('the recent history limit never hides an older active MCP job',{skip:!windows},t=>{
   const ctx=context(t);
@@ -163,7 +168,7 @@ test('native IDE and CLI menus group by subscription with separators, sort by we
   ctx.catalog.setSubscription(b.id,'Pro');
   ctx.catalog.setSubscription(c.id,'Pro');
   ctx.catalog.setSubscription(d.id,'Jio');
-  const quotaObj=(w,h)=>({runtime:'agy',model:'gemini-3.1-pro-high',checkedAt:'2026-11-22T01:00:00Z',status:'available',exhausted:false,buckets:[{id:'gemini-weekly',remainingPercent:w},{id:'gemini-5h',remainingPercent:h}]});
+  const quotaObj=(w,h)=>({runtime:'agy',model:'gemini-4-hydrogen-high',checkedAt:'2026-11-22T01:00:00Z',status:'available',exhausted:false,buckets:[{id:'gemini-weekly',remainingPercent:w},{id:'gemini-5h',remainingPercent:h}]});
   ctx.store.recordQuota(b.id,quotaObj(100,40));
   ctx.store.recordQuota(c.id,quotaObj(100,90));
   ctx.store.recordQuota(a.id,quotaObj(70,100));
@@ -267,7 +272,7 @@ test('Windows tray saves, validates and syncs Antigravity credentials using id_t
   assert.deepEqual(syncedEmails,['newformat@example.invalid','prompted@example.invalid']);
 });
 
-test('manual subscriptions and usage dropdown render plan badges, quota summaries and 5-minute auto-refresh toggle',{skip:!windows},t=>{
+test('manual subscriptions and usage dropdown render plan badges, quota summaries and randomized auto-refresh toggle',{skip:!windows},t=>{
   const ctx=context(t), a=account(ctx.store,'001@example.invalid'), b=account(ctx.store,'jio@example.invalid');
   desktop(ctx,'001@example.invalid'); desktop(ctx,'jio@example.invalid');
   writeFileSync(path.join(ctx.desktopRoot,'active_profile.txt'),'001@example.invalid');
@@ -301,8 +306,8 @@ test('manual subscriptions and usage dropdown render plan badges, quota summarie
     "$usageTexts=@($script:UsageMenu.MenuItems|ForEach-Object {$_.Text})",
     "if(-not ($usageTexts -match '\\[Pro\\] 001@example\\.invalid.*85\\.7%.*52\\.1%.*100%')){throw ('Usage menu missing Pro quota: ' + ($usageTexts -join ' || '))}",
     "if(-not ($usageTexts -match '\\[Jio\\] jio@example\\.invalid.*not checked')){throw 'Usage menu missing Jio account'}",
-    "if(-not ($usageTexts -match 'Refresh all usage now') -or -not ($usageTexts -match 'Auto refresh every 5 min')){throw 'Usage menu missing refresh controls'}",
-    "if($script:QuotaAutoRefreshIntervalMs -ne 300000){throw 'Auto-refresh interval must be 5 minutes'}",
+    "if(-not ($usageTexts -match 'Refresh all usage now') -or -not ($usageTexts -match 'Auto refresh about every 10 min')){throw 'Usage menu missing refresh controls'}",
+    "$delays=1..200|ForEach-Object{Get-QuotaAutoRefreshDelayMs};if(($delays|Measure-Object -Minimum).Minimum -lt 420000 -or ($delays|Measure-Object -Maximum).Maximum -gt 780000 -or @($delays|Select-Object -Unique).Count -lt 20){throw 'Auto-refresh delay must be 10 minutes plus or minus a random 3 minutes'}",
     "$form=New-UnifiedAccountForm",
     "if($script:UnifiedGrid.Columns['plan'].HeaderText -ne 'Plan'){throw 'Missing subscription column in account grid'}",
     "if($script:UnifiedGrid.Rows[0].Cells[1].Value -ne 'Pro' -or $script:UnifiedGrid.Rows[1].Cells[1].Value -ne 'Jio'){throw 'Subscription cells mismatch'}",

@@ -15,13 +15,13 @@ After installation, run **`run-tray.vbs`**. In the tray's **Manage Accounts...**
 | Menu | Action |
 | --- | --- |
 | Antigravity → Switch Account | Pick an account (grouped by plan, ordered by weekly/5-hour remaining) and restart Antigravity |
-| Antigravity → Add Account (Incognito)... | New Google sign-in in a Chrome Incognito window, registering IDE, CLI, plan and usage at once |
-| Antigravity → Save Current Account | Save the current Antigravity login to the profile and the CLI |
+| Antigravity → Add Account... | Restarts Antigravity on its own sign-in screen; the account you sign in with is saved automatically (click again to cancel) |
+| Antigravity → Save Current Account | Save the current Antigravity login to the profile and the CLI, replacing an older saved login |
 | CLI → CLI Default Account | Choose the account used when automatic selection is off |
 | CLI → Current CLI jobs | The accounts running jobs are actually using, and their state |
 | CLI → Auto-switch CLI account at 5% or less + resume | Skip accounts at 5% or less and resume the exact conversation on another account |
 | CLI → CLI/MCP Job Status... | Job owner, account, switch count, conversation ID, recent output |
-| Usage & Management → View Usage | Weekly and 5-hour remaining per account, live `/usage` check on click, auto refresh every 5 minutes |
+| Usage & Management → View Usage | Weekly and 5-hour remaining per account, live `/usage` check on click, auto refresh about every 10 minutes (random +/- 3 minutes) |
 | Usage & Management → Manage Accounts... | Shared account list, plans, aliases, last remaining quota, exclude from CLI, delete |
 | Usage & Management → Settings / Backup | CLI re-login, refresh, ZIP export/import, open alias and plan files, delete account |
 
@@ -52,6 +52,22 @@ For how exhaustion is determined and conversations are resumed, see the [CLI/MCP
 
 ---
 
+### Gemini Image menu (Windows tray)
+
+The tray has a **Gemini Image** section: **Create Image...** opens a window for the description, aspect ratio, number of images (1-8), up to 3 reference images and the save folder. Up to two images generate at a time; a balloon tells you when they are done (click it to open the newest), and **Recent Images** lists the last 10. Settings and history are kept in `%APPDATA%\Antigravity` (`imagen-settings.json`, `imagen-history.json`). The code is in `imagen-tray.ps1`; it calls the same `imagen` command as below.
+
+The window has a **Remove watermark afterwards** switch. It does nothing unless a local cleaner is installed (`IMAGEN_CLEANER_DIR`, or a sibling `antigravity-imagen-helper` folder); this repository does not include one.
+
+## Image generation from the command line
+
+```powershell
+.\imagen.cmd "a red paper boat on calm water" -a 16:9 -o .\images
+```
+
+Each image is one `agy` job on the CLI account pool, so the tray's account routing, quota check and auto-switch setting apply. Options: `-n 1..8`, `-r reference.png` (up to 3), `-a ratio`, `--name`, `--timeout`, `--json`. If a local post-processor folder is present (`IMAGEN_CLEANER_DIR`), it runs on the results; `--no-clean` skips it. To install the `gemini-imagen` skill for Claude Code, Codex and Antigravity, run `cli-mcp/scripts/install-imagen-skill.ps1`.
+
+---
+
 ## Key features
 
 - **One-click account switching**:
@@ -61,6 +77,7 @@ For how exhaustion is determined and conversations are resumed, see the [CLI/MCP
 - **Session renewal based on the Google refresh token**:
   - Stores the Google OAuth refresh token securely, not just the short-lived access token, so sessions persist semi-permanently without signing in again.
   - Windows: DPAPI encryption (`credential.blob`); macOS: keychain + `keychain.txt` (0600)
+  - Windows: Antigravity rewrites its stored login while it runs, so the tray copies the latest value back to the saved account every minute and again before switching. Do not use Sign Out inside Antigravity to change accounts; use Switch Account or Add Account.
 - **Smart account ordering**:
   - Inactive accounts are sorted by time since last sign-in/use (shown as minutes, hours or days ago), with the longest-idle account at the top.
   - The active account is separated below a divider as `✓ name (in use)` and disabled.

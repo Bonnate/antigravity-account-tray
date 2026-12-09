@@ -43,7 +43,7 @@ export function evaluateQuotaThreshold(quota, minRemainingPercent = 0, { now = D
       retrySeconds: quota?.retrySeconds ?? null,
     };
   }
-  const requiredIds = agyQuotaBucketIds(resolveAgyModel(model || quota.model || AGY_MODEL));
+  const requiredIds = agyQuotaBucketIds(model || quota.model || AGY_MODEL);
   const applicable = quota.buckets.filter(bucket => requiredIds.includes(bucket.id));
   const limitFraction = thresholdPercent > 0 ? (thresholdPercent / 100) + 1e-9 : 0;
   const matched = applicable.filter(bucket => typeof bucket.remainingFraction === 'number' && Number.isFinite(bucket.remainingFraction)

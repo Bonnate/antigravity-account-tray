@@ -5,7 +5,7 @@ const home = process.env.USERPROFILE;
 const directory = path.join(home, '.gemini', 'antigravity-cli');
 const auth = JSON.parse(readFileSync(path.join(directory, 'antigravity-oauth-token'), 'utf8'));
 if (auth.auth_method !== 'consumer' || !process.env.SSH_CONNECTION || process.env.HOME !== home) throw new Error('AGY isolated authentication is missing');
-if (args.includes('models')) { process.stdout.write('gemini-3.1-pro-high\tGemini 3.1 Pro (High)\nclaude-sonnet-4-6\tClaude Sonnet 4.6 (Thinking)\nclaude-opus-4-6-thinking\tClaude Opus 4.6 (Thinking)\n'); process.exit(0); }
+if (args.includes('models')) { process.stdout.write('gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\nclaude-sonnet-4-6\tClaude Sonnet 4.6 (Thinking)\nclaude-opus-4-6-thinking\tClaude Opus 4.6 (Thinking)\n'); process.exit(0); }
 const marker = process.env.GEMINI_SUPERVISOR_TEST_MARKER;
 const claims = JSON.parse(Buffer.from(auth.id_token.split('.')[1], 'base64url').toString('utf8'));
 const get = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null;

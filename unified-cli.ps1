@@ -1,13 +1,18 @@
 ﻿# Shared account UI and the embedded CLI/MCP bridge. IDE switching stays in tray.ps1.
 $script:CliEngineDir = Join-Path $AppDir 'cli-mcp'
 $script:CliBridge = Join-Path $script:CliEngineDir 'scripts\tray-bridge.mjs'
-$script:IncognitoLoginScript = Join-Path $script:CliEngineDir 'scripts\incognito-login.ps1'
-$script:IncognitoLoginPending = $null
+$script:AddAccountTimer = $null
+$script:AddAccountItem = $null
 $script:UnifiedSnapshot = $null
 $script:UnifiedCliError = ''
 $script:CliPending = $null
 $script:QuotaAutoRefreshEnabled = $true
-$script:QuotaAutoRefreshIntervalMs = 300000
+# Automatic usage checks run about every 10 minutes, with a random +/- 3 minutes added each time.
+$script:QuotaAutoRefreshBaseMs = 600000
+$script:QuotaAutoRefreshJitterMs = 180000
+function Get-QuotaAutoRefreshDelayMs {
+    return [int]($script:QuotaAutoRefreshBaseMs + (Get-Random -Minimum (-$script:QuotaAutoRefreshJitterMs) -Maximum ($script:QuotaAutoRefreshJitterMs + 1)))
+}
 $script:QuotaAutoTimer = $null
 $script:QuotaAutoPending = $null
 $script:QuotaAutoLastUpdated = $null
@@ -407,9 +412,7 @@ function Start-UnifiedQuotaAutoRefreshTimer {
     $timer = New-Object Windows.Forms.Timer
     $timer.Interval = 5000
     $timer.Add_Tick({
-        if ($script:QuotaAutoTimer -and $script:QuotaAutoTimer.Interval -ne $script:QuotaAutoRefreshIntervalMs) {
-            $script:QuotaAutoTimer.Interval = $script:QuotaAutoRefreshIntervalMs
-        }
+        if ($script:QuotaAutoTimer) { $script:QuotaAutoTimer.Interval = Get-QuotaAutoRefreshDelayMs }
         if ($script:QuotaAutoRefreshEnabled) {
             try { Start-UnifiedQuotaRefresh } catch {}
         }
@@ -624,7 +627,7 @@ function New-UnifiedAccountForm {
         @((T 'btn.clearCooldown'), { $a=Get-UnifiedSelectedAccount; if (-not $a.cliAccountId) { throw (T 'err.selectCliAccount') }; Invoke-UnifiedCommand @('cooldown-clear',$a.cliAccountId) | Out-Null }, $false),
         @((T 'btn.archiveCli'), { $a=Get-UnifiedSelectedAccount; if (-not $a.cliAccountId) { throw (T 'err.selectCliAccount') }; Invoke-UnifiedCommand @('archive-cli',$a.cliAccountId) | Out-Null }, $false),
         @((T 'btn.delete'), { $a=Get-UnifiedSelectedAccount; Remove-UnifiedAccount $a }, $true),
-        @((T 'btn.addIncognito'), { Show-IncognitoAddAccountDialog }, $false),
+        @((T 'btn.add'), { Invoke-AddAccount }, $false),
         @((T 'btn.refresh'), { }, $false)
     )
     foreach ($action in $actions) {
@@ -738,82 +741,45 @@ function Show-UnifiedBackupDialog([bool]$Export) {
         }
     } finally { $dialog.Dispose() }
 }
-function Find-IncognitoBrowser {
-    $chromePaths = @()
-    foreach ($regPath in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe')) {
-        try {
-            $v = (Get-ItemProperty -Path $regPath -ErrorAction SilentlyContinue).'(default)'
-            if ($v) { $chromePaths += [string]$v }
-        } catch {}
-    }
-    if ($env:ProgramFiles) { $chromePaths += (Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe') }
-    if (${env:ProgramFiles(x86)}) { $chromePaths += (Join-Path ${env:ProgramFiles(x86)} 'Google\Chrome\Application\chrome.exe') }
-    if ($env:LOCALAPPDATA) { $chromePaths += (Join-Path $env:LOCALAPPDATA 'Google\Chrome\Application\chrome.exe') }
-    foreach ($p in ($chromePaths | Select-Object -Unique)) {
-        if ($p -and (Test-Path -LiteralPath $p)) {
-            return [pscustomobject]@{ Name = (T 'browser.chrome'); Exe = $p; Args = @('--incognito', '--new-window') }
-        }
-    }
-    $edgePaths = @()
-    foreach ($regPath in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe')) {
-        try {
-            $v = (Get-ItemProperty -Path $regPath -ErrorAction SilentlyContinue).'(default)'
-            if ($v) { $edgePaths += [string]$v }
-        } catch {}
-    }
-    if (${env:ProgramFiles(x86)}) { $edgePaths += (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe') }
-    if ($env:ProgramFiles) { $edgePaths += (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe') }
-    foreach ($p in ($edgePaths | Select-Object -Unique)) {
-        if ($p -and (Test-Path -LiteralPath $p)) {
-            return [pscustomobject]@{ Name = (T 'browser.edge'); Exe = $p; Args = @('--inprivate', '--new-window') }
-        }
-    }
-    return $null
+function Update-AddAccountMenu {
+    if ($script:AddAccountItem) { $script:AddAccountItem.Text = if ($script:AddAccount) { T 'menu.addCancel' } else { T 'menu.add' } }
 }
-function Open-IncognitoUrl([string]$Url) {
-    if ([string]::IsNullOrWhiteSpace($Url)) { return '' }
-    $browser = Find-IncognitoBrowser
-    if ($browser) {
-        $argLine = (@($browser.Args) + @($Url) | ForEach-Object { Quote-UnifiedArgument ([string]$_) }) -join ' '
-        Start-Process -FilePath $browser.Exe -ArgumentList $argLine | Out-Null
-        return $browser.Name
-    }
-    Start-Process -FilePath $Url | Out-Null
-    return (T 'browser.default')
+function Close-AddAccountTimer {
+    if ($script:AddAccountTimer) { $script:AddAccountTimer.Stop(); $script:AddAccountTimer.Dispose(); $script:AddAccountTimer = $null }
 }
-function Show-IncognitoAddAccountDialog {
-    if (-not $script:UnifiedNode) { throw (T 'err.nodeMissing') }
-    if (-not (Test-Path -LiteralPath $script:IncognitoLoginScript)) { throw (T 'err.incognitoScript') }
-    if ($script:IncognitoLoginPending -and $script:IncognitoLoginPending.Process -and -not $script:IncognitoLoginPending.Process.HasExited) {
-        Show-Notification (T 'add.title') (T 'add.inProgress')
+# Menu/button action: start adding an account, or cancel the one that is waiting for a sign-in.
+function Invoke-AddAccount {
+    if ($script:AddAccount) {
+        Close-AddAccountTimer
+        Stop-AccountSignIn
+        Update-AddAccountMenu
         return
     }
-    $psExe = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script:IncognitoLoginScript)
-    $argLine = ($arguments | ForEach-Object { Quote-UnifiedArgument ([string]$_) }) -join ' '
-    $proc = Start-Process -FilePath $psExe -ArgumentList $argLine -WorkingDirectory $AppDir -WindowStyle Normal -PassThru
-    Show-Notification (T 'add.titleIncognito') (T 'add.opened')
+    $answer = [Windows.Forms.MessageBox]::Show((T 'add.confirm'), (T 'add.title'), 'OKCancel', 'Information')
+    if ($answer -ne 'OK') { return }
+    Start-AccountSignIn
+    Update-AddAccountMenu
+    Show-Notification (T 'add.title') (T 'add.opened')
     $timer = New-Object Windows.Forms.Timer
-    $timer.Interval = 500
-    $script:IncognitoLoginPending = [pscustomobject]@{ Process = $proc; Timer = $timer }
+    $timer.Interval = 2000
     $timer.Add_Tick({
-        $pending = $script:IncognitoLoginPending
-        if (-not $pending) { return }
-        if (-not $pending.Process.HasExited) { return }
-        $exitCode = $pending.Process.ExitCode
-        $pending.Timer.Stop(); $pending.Timer.Dispose(); $script:IncognitoLoginPending = $null
-        try { $pending.Process.Dispose() } catch {}
         try {
-            Reset-AliasCache
-            if (Get-Command Reset-SubscriptionCache -ErrorAction SilentlyContinue) { Reset-SubscriptionCache }
-            Refresh-UnifiedSnapshot; Update-Tooltip; Update-UnifiedCliMenu; Update-UnifiedUsageMenu
-            if ($script:SwitchMenu -and (Get-Command Update-SwitchMenuItems -ErrorAction SilentlyContinue)) { Update-SwitchMenuItems $script:SwitchMenu }
-            if ($script:UnifiedGrid -and -not $script:UnifiedGrid.IsDisposed) { Update-UnifiedAccountTable }
-            if ($exitCode -eq 0) {
-                Show-Notification (T 'add.doneTitle') (T 'add.doneMsg')
+            $email = Complete-AccountSignIn
+            if (-not $email) {
+                if ($script:AddAccount -and ((Get-Date) - $script:AddAccount.Started).TotalMinutes -ge 10) {
+                    Close-AddAccountTimer; Stop-AccountSignIn; Update-AddAccountMenu
+                    Show-Notification (T 'add.title') (T 'add.timeout')
+                }
+                return
             }
-        } catch {}
+            Close-AddAccountTimer
+            Update-AddAccountMenu
+            Show-Notification (T 'add.doneTitle') (T 'add.doneMsg' $email)
+            Start-UnifiedOperation @('sync', $email) (T 'op.linkSaved') { Build-NativeMenu; Start-UnifiedQuotaRefresh }
+            Update-Tooltip
+        } catch { Close-AddAccountTimer; $script:AddAccount = $null; Update-AddAccountMenu; Show-UnifiedError $_ }
     })
+    $script:AddAccountTimer = $timer
     $timer.Start()
 }
 function New-UnifiedSectionHeader([string]$Title) {
@@ -850,11 +816,11 @@ function Build-UnifiedNativeMenu {
     $script:SwitchMenu.Add_Popup({ Refresh-UnifiedSnapshot; Update-SwitchMenuItems $script:SwitchMenu })
     Update-SwitchMenuItems $script:SwitchMenu
     $ctx.MenuItems.Add($script:SwitchMenu)|Out-Null
-    $ctx.MenuItems.Add((New-NativeItem (T 'menu.addIncognito') {
-        try { Show-IncognitoAddAccountDialog } catch { Show-UnifiedError $_ }
-    }))|Out-Null
+    $script:AddAccountItem=New-NativeItem (T 'menu.add') { try { Invoke-AddAccount } catch { Show-UnifiedError $_ } }
+    Update-AddAccountMenu
+    $ctx.MenuItems.Add($script:AddAccountItem)|Out-Null
     $ctx.MenuItems.Add((New-NativeItem (T 'menu.saveCurrent') {
-        try { Save-CurrentAccount|Out-Null; Start-UnifiedOperation @('sync') (T 'op.linkSaved') { Show-Notification (T 'app.name') (T 'op.listUpdated') } } catch { Show-UnifiedError $_ }
+        try { Save-CurrentAccount|Out-Null; Start-UnifiedOperation @('sync', (Get-ActiveProfile)) (T 'op.linkSaved') { Show-Notification (T 'app.name') (T 'op.listUpdated'); Start-UnifiedQuotaRefresh } } catch { Show-UnifiedError $_ }
     }))|Out-Null
     $script:IdeAutoSwitchItem = New-NativeItem (T 'menu.ideAutoSwitch') {
         try {
@@ -888,8 +854,11 @@ function Build-UnifiedNativeMenu {
     $ctx.MenuItems.Add($script:CliRotationItem)|Out-Null
     $ctx.MenuItems.Add((New-NativeItem (T 'menu.jobs') { try { Show-UnifiedJobs } catch { Show-UnifiedError $_ } }))|Out-Null
 
-    # 3. Usage & management section
+    # Gemini image section
     $ctx.MenuItems.Add('-')|Out-Null
+    Add-ImagenMenuItems $ctx
+
+    # 3. Usage & management section
     $ctx.MenuItems.Add((New-UnifiedSectionHeader (T 'section.usage')))|Out-Null
     $script:UsageMenu=New-NativeItem (T 'menu.usage') $null
     $script:UsageMenu.Add_Popup({ Refresh-UnifiedSnapshot; Update-UnifiedUsageMenu })
@@ -934,11 +903,11 @@ function Build-UnifiedNativeMenu {
     $ctx.MenuItems.Add($tools)|Out-Null
 
     $ctx.MenuItems.Add('-')|Out-Null
-    $ctx.MenuItems.Add((New-NativeItem (T 'menu.exit') { Stop-IdeAutoSwitchTimer; Stop-UnifiedQuotaAutoRefreshTimer; $script:notify.Visible=$false; $script:AppContext.ExitThread() }))|Out-Null
+    $ctx.MenuItems.Add((New-NativeItem (T 'menu.exit') { Stop-ImagenJobs; Stop-IdeAutoSwitchTimer; Stop-UnifiedQuotaAutoRefreshTimer; $script:notify.Visible=$false; $script:AppContext.ExitThread() }))|Out-Null
     $ctx.Add_Popup({
         Refresh-UnifiedSnapshot; Reset-AliasCache
         if (Get-Command Reset-SubscriptionCache -ErrorAction SilentlyContinue) { Reset-SubscriptionCache }
-        Update-SwitchMenuItems $script:SwitchMenu; Update-IdeAutoSwitchMenu; Update-UnifiedCliMenu; Update-UnifiedUsageMenu; Update-Tooltip
+        Update-SwitchMenuItems $script:SwitchMenu; Update-IdeAutoSwitchMenu; Update-UnifiedCliMenu; Update-UnifiedUsageMenu; Update-ImagenStatus; Update-Tooltip
         $jobs=@($script:UnifiedSnapshot.activeJobs)
         $script:CliWorkItem.Text=if ($jobs.Count) { T 'menu.cliWork' (($jobs|ForEach-Object {
             $j=$_; $a=$script:UnifiedSnapshot.accounts|Where-Object cliAccountId -eq $j.accountId|Select-Object -First 1

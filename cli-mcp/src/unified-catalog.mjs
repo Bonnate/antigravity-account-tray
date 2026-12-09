@@ -127,21 +127,30 @@ export class UnifiedAccountCatalog {
       lastText: job.lastText || '', lastError: job.lastError || null,
     }));
   }
-  sync() {
+  // restore: accounts the user has just signed in to or saved. They are registered (again) with
+  // that login even if they were archived or already had an older one.
+  sync({ restore = [] } = {}) {
+    const wanted = new Set(restore.map(email => String(email).toLowerCase()).filter(Boolean));
+    const restored = {};
     const current = this.store.list({ runtime: 'agy' });
     const archivedEmails = new Set(this.store.read().accounts.filter(row => row.deletedAt && row.email).map(row => row.email.toLowerCase()));
     const files = {};
     let skipped = 0;
     for (const profile of this.desktopProfiles()) {
-      if (archivedEmails.has(profile.email.toLowerCase()) || current.some(row => row.ready && row.email.toLowerCase() === profile.email.toLowerCase() && profile.email)) { skipped++; continue; }
+      const explicit = wanted.has(profile.email.toLowerCase());
+      if (!explicit && (archivedEmails.has(profile.email.toLowerCase()) || current.some(row => row.ready && row.email.toLowerCase() === profile.email.toLowerCase() && profile.email))) { skipped++; continue; }
       for (const name of ['credential.blob','token.json','keychain.txt','last_used.txt']) {
         const file = path.join(this.profilesRoot, profile.name, name);
-        if (existsSync(file)) files['profiles/' + profile.name + '/' + name] = readFileSync(file).toString('base64');
+        if (existsSync(file)) (explicit ? restored : files)['profiles/' + profile.name + '/' + name] = readFileSync(file).toString('base64');
       }
     }
-    if (existsSync(this.aliasesFile)) files['aliases.json'] = readFileSync(this.aliasesFile).toString('base64');
+    if (existsSync(this.aliasesFile)) files['aliases.json'] = restored['aliases.json'] = readFileSync(this.aliasesFile).toString('base64');
     const incoming = Object.keys(files).some(name => name.startsWith('profiles/'));
     const result = incoming ? this.store.importFiles(files) : { added: 0, skipped: 0, updated: 0, accounts: [] };
+    if (Object.keys(restored).some(name => name.startsWith('profiles/'))) {
+      const again = this.store.importFiles(restored, { overwrite: true });
+      result.added += again.added; result.updated += again.updated; result.accounts.push(...again.accounts);
+    }
     result.skipped += skipped;
     this.syncAliases();
     const doc = this.store.read();

@@ -49,7 +49,7 @@ test('native AGY event stream switches accounts while preserving conversation an
   assert.equal(ended.state, 'succeeded', ended.lastError); assert.equal(ended.runtime, 'agy'); assert.equal(ended.accountSwitches, 1); assert.equal(ended.model, AGY_MODEL);
   assert.equal(ended.actualCwd, cwd); assert.equal(ended.actualModel, AGY_MODEL); assert.equal(ended.lastText, 'AGY finished'); assert.deepEqual(ended.usage, { input_tokens: 12, output_tokens: 4 });
   const rows = attempts(); assert.deepEqual(rows.map(row => row.email), ['0@example.invalid','1@example.invalid']); assert.equal(rows[1].resume, 'test-agy-conversation'); assert.equal(rows[0].home, rows[1].home); assert.equal(rows[1].progress, 'first-step-completed');
-  assert.ok(rows.every(row => row.effort === 'high' && row.model === AGY_MODEL && !row.apiKeyPresent));
+  assert.ok(rows.every(row => !row.effort && row.model === AGY_MODEL && !row.apiKeyPresent));
   assert.equal(readFileSync(path.join(cwd, 'completed-work.txt'), 'utf8'), 'preserve AGY completed work'); assert.equal(existsSync(agyTokenFile(rows[0].home)), false);
   const internal = supervisor.jobs.get(job.jobId); assert.ok(!readFileSync(path.join(path.dirname(internal.stdoutPath), 'native-debug.log'), 'utf8').includes('fake-private-access'));
   assert.equal(supervisor.accounts.read().activeId, 'agy-0'); assert.equal(supervisor.listAccounts().find(row => row.id === 'agy-0').available, false);
@@ -171,7 +171,7 @@ test('zero-exit permission denial and incomplete native output fail without acco
 test('Claude model selection reaches native arguments and rejects unsupported models', () => {
   for (const model of [CLAUDE_MODEL, CLAUDE_OPUS_MODEL]) {
     const args = createAgyArgs({ prompt: 'Inspect', approvalMode: 'yolo', model, sessionId: 'exact-session' });
-    assert.equal(args[args.indexOf('--model') + 1], model); assert.equal(args[args.indexOf('--effort') + 1], 'high');
+    assert.equal(args[args.indexOf('--model') + 1], model); assert.equal(args.includes('--effort') ? args[args.indexOf('--effort') + 1] : null, model.startsWith('claude-') ? 'high' : null);
     assert.equal(args[args.indexOf('--conversation') + 1], 'exact-session');
   }
   assert.throws(() => createAgyArgs({ prompt: 'Inspect', model: 'claude-unknown' }), /Unsupported Antigravity model/);

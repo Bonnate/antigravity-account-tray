@@ -6,7 +6,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { createGoogleLoginEnvironment } from './google-login.mjs';
 import { importedAccessToken, refreshImportedOAuth, normalizeOAuth, identityClaims, GEMINI_OAUTH_CLIENT_ID } from './oauth-profile.mjs';
 import { credentialRedactor } from './redact.mjs';
-import { AGY_MODEL, resolveAgyModel, configuredAgyModels } from './agy-model-policy.mjs';
+import { agyQuotaFamily, AGY_MODEL, resolveAgyModel, configuredAgyModels } from './agy-model-policy.mjs';
 
 export { AGY_MODEL } from './agy-model-policy.mjs';
 export const AGY_VERSION = '1.2.14';
@@ -67,7 +67,9 @@ export function assertAgyProjectSettings(cwd) {
   if (settings.modelProvider) throw new Error('This project selects another AGY provider. Remove the modelProvider override to use Google account login.');
 }
 export function createAgyArgs({ prompt, approvalMode, sessionId, logFile, model = AGY_MODEL }) {
-  const args = ['--prompt', prompt, '--output-format', 'stream-json', '--model', resolveAgyModel(model), '--effort', 'high'];
+  const args = ['--prompt', prompt, '--output-format', 'stream-json', '--model', resolveAgyModel(model)];
+  // Gemini model ids already carry the effort level and agy rejects the flag for them.
+  if (agyQuotaFamily(model) !== 'gemini') args.push('--effort', 'high');
   if (logFile) args.push('--log-file', logFile);
   if (sessionId) args.push('--conversation', sessionId);
   if (approvalMode === 'yolo') args.push('--dangerously-skip-permissions', '--disable-slash-commands');

@@ -9,7 +9,7 @@ Use the existing `gemini_cli_account_supervisor` MCP server at `C:\path\to\antig
 
 Before dispatch, inspect `claude_health`, `claude_models`, and `claude_owner_info`. Set a meaningful Owner label with `claude_owner_set_label` (up to 80 characters). Never print a private recovery token. Catalog and quota reads do not authorize generation.
 
-The default model is `claude-sonnet-4-6`; select `model: "claude-opus-4-6-thinking"` when Opus is requested. Both use high effort. Confirm the exact ID in the live authenticated catalog and the configured model list. Do not silently fall back to Gemini or another Claude model. Existing Gemini jobs still default to `gemini-3.1-pro-high`.
+The default model is `claude-sonnet-4-6`; select `model: "claude-opus-4-6-thinking"` when Opus is requested. Both use high effort. Confirm the exact ID in the live authenticated catalog and the configured model list. Do not silently fall back to Gemini or another Claude model. Existing Gemini jobs still default to `gemini-4-hydrogen-high`.
 
 Use `claude_dispatch` or `claude_batch_dispatch` with the exact absolute `cwd`, a bounded instruction, and non-overlapping writer ownership. Use default `yolo` for warmup, inspection, analysis, and implementation. For a read-only task, explicitly scope the files and prohibit edits, installs, Git mutations, restarts, credential reads, and external actions; `yolo` does not enforce those restrictions. Reserve `plan` for explicit planning-mode requests or verified read permissions; headless `plan` can auto-deny ordinary file-listing commands. Do not dispatch a worker when only configuration was requested.
 
