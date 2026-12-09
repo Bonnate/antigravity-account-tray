@@ -28,7 +28,7 @@ function Get-ImagenSettings {
     $saved = Read-ImagenJson (Get-ImagenSettingsFile) $null
     $settings = [ordered]@{
         outputDir = (Join-Path ([Environment]::GetFolderPath('MyPictures')) 'Gemini Imagen')
-        aspect = 'Auto'; count = 1; removeWatermark = $false
+        aspect = 'Auto'; count = 1; removeWatermark = $true
     }
     if ($saved) { foreach ($key in @($settings.Keys)) { if ($null -ne $saved.$key -and "$($saved.$key)" -ne '') { $settings[$key] = $saved.$key } } }
     $settings.removeWatermark = [bool]$settings.removeWatermark

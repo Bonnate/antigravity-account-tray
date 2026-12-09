@@ -15,10 +15,10 @@ try {
     . (Join-Path $repo 'imagen-tray.ps1')
 
     $s = Get-ImagenSettings
-    Check 'defaults' ($s.aspect -eq 'Auto' -and $s.count -eq 1 -and $s.removeWatermark -eq $false)
-    $s.aspect = '16:9'; $s.count = 3; $s.removeWatermark = $true; Save-ImagenSettings $s
+    Check 'defaults' ($s.aspect -eq 'Auto' -and $s.count -eq 1 -and $s.removeWatermark -eq $true)
+    $s.aspect = '16:9'; $s.count = 3; $s.removeWatermark = $false; Save-ImagenSettings $s
     $r = Get-ImagenSettings
-    Check 'settings round trip' ($r.aspect -eq '16:9' -and $r.count -eq 3 -and $r.removeWatermark -eq $true)
+    Check 'settings round trip' ($r.aspect -eq '16:9' -and $r.count -eq 3 -and $r.removeWatermark -eq $false)
 
     Check 'argument quoting' ((ConvertTo-ArgumentString @('a b', 'c"d', 'e', '')) -eq '"a b" "c\"d" e ""')
     $spec = [pscustomobject]@{ Prompt = "- a red`r`nboat"; Aspect = '16:9'; Count = 2; References = @('C:\a b\ref.png'); Output = 'C:\out dir'; RemoveWatermark = $false }

@@ -14,6 +14,7 @@ const IMAGE = /\.(png|jpe?g|webp)$/i;
 const USAGE = `usage: imagen "description" [options]
   -o, --out DIR        output folder (default: current folder)
   -n, --count N        number of images, 1-8 (default 1)
+  clean FILE...        only remove the watermark from existing files (png, jpg, webp, mp4)
   -r, --ref FILE       reference image (repeatable, up to 3)
   -a, --aspect RATIO   e.g. 16:9, 9:16, 1:1
       --name NAME      output file name without extension
@@ -98,7 +99,16 @@ async function cleanFiles(files) {
   }
 }
 
+// imagen clean FILE...: remove the watermark from existing images/videos with the same local cleaner.
+async function cleanOnly(files) {
+  if (!files.length) throw new Error('imagen clean needs at least one file.');
+  const cleaned = await cleanFiles(files.map(file => path.resolve(file)));
+  console.log(JSON.stringify({ results: cleaned.rows ?? [], note: cleaned.note ?? null }));
+  if (cleaned.note || cleaned.rows?.some(row => row.error)) process.exitCode = 1;
+}
+
 async function main() {
+  if (process.argv[2] === 'clean') return cleanOnly(process.argv.slice(3));
   const options = parse(process.argv.slice(2));
   if (options.help) return console.log(USAGE);
   const stateDir = process.env.GEMINI_SUPERVISOR_STATE_DIR || path.join(process.env.LOCALAPPDATA || os.homedir(), 'GeminiCliSupervisorMcp');

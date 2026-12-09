@@ -16,4 +16,5 @@ Run in PowerShell, with every path quoted:
 - Each image uses the user's quota. Make only as many as asked for.
 - The command needs network access and writes under the user profile; if a sandbox blocks it, ask the user to allow it.
 - Read the JSON: report `error` entries, and open the output image to check it before saying it is done.
-- `watermark` says whether the local post-processor found one; `note` says when it was skipped.
+- The Google watermark is removed automatically from every result when the local imagen-helper is installed (add `--no-clean` to keep the original). `watermark` says whether one was found and removed; `note` says when the cleaner was skipped. Never claim removal when `watermark` is false.
+- To clean images or mp4 videos that already exist, run `& "{{CLI}}" clean "C:\path\file.png"` (several files allowed; the file is overwritten in place, so only do it for media the user made or names). The invisible SynthID mark is not touched.

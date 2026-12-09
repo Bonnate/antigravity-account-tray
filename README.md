@@ -56,7 +56,7 @@ For how exhaustion is determined and conversations are resumed, see the [CLI/MCP
 
 The tray has a **Gemini Image** section: **Create Image...** opens a window for the description, aspect ratio, number of images (1-8), up to 3 reference images and the save folder. Up to two images generate at a time; a balloon tells you when they are done (click it to open the newest), and **Recent Images** lists the last 10. Settings and history are kept in `%APPDATA%\Antigravity` (`imagen-settings.json`, `imagen-history.json`). The code is in `imagen-tray.ps1`; it calls the same `imagen` command as below.
 
-The window has a **Remove watermark afterwards** switch. It does nothing unless a local cleaner is installed (`IMAGEN_CLEANER_DIR`, or an `imagen-helper` folder in this checkout, which is kept out of the repository).
+The window has a **Remove watermark afterwards** switch (on by default). It does nothing unless a local cleaner is installed (`IMAGEN_CLEANER_DIR`, or an `imagen-helper` folder in this checkout, which is kept out of the repository).
 
 ## Image generation from the command line
 
@@ -64,7 +64,7 @@ The window has a **Remove watermark afterwards** switch. It does nothing unless 
 .\imagen.cmd "a red paper boat on calm water" -a 16:9 -o .\images
 ```
 
-Each image is one `agy` job on the CLI account pool, so the tray's account routing, quota check and auto-switch setting apply. Options: `-n 1..8`, `-r reference.png` (up to 3), `-a ratio`, `--name`, `--timeout`, `--json`. If a local post-processor folder is present (`IMAGEN_CLEANER_DIR`), it runs on the results; `--no-clean` skips it. To install the `gemini-imagen` skill for Claude Code, Codex and Antigravity, run `cli-mcp/scripts/install-imagen-skill.ps1`.
+Each image is one `agy` job on the CLI account pool, so the tray's account routing, quota check and auto-switch setting apply. Options: `-n 1..8`, `-r reference.png` (up to 3), `-a ratio`, `--name`, `--timeout`, `--json`. If the local cleaner is present (`IMAGEN_CLEANER_DIR` or `imagen-helper/`), it runs on the results automatically; `--no-clean` skips it, and `imagen clean FILE...` cleans files that already exist. To install the `gemini-imagen` skill for Claude Code, Codex and Antigravity, run `cli-mcp/scripts/install-imagen-skill.ps1`.
 
 ---
 
