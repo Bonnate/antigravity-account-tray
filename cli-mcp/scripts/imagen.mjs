@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { describePool, summarizePool } from '../src/pool-status.mjs';
+import { classifyFailure } from '../src/quota.mjs';
 
 const IMAGE = /\.(png|jpe?g|webp)$/i;
 const USAGE = `usage: imagen "description" [options]
@@ -175,9 +176,10 @@ async function main() {
     const results = [];
     for (const [index, job] of jobs.entries()) {
       const row = rows.find(item => item.jobId === ids[index]) ?? {};
-      const found = findImage(path.join(stateDir, 'jobs', ids[index], 'session-home'), new Set(job.refNames))
+      let found2 = null;
+      let found = findImage(path.join(stateDir, 'jobs', ids[index], 'session-home'), new Set(job.refNames))
         ?? findImage(job.cwd, new Set(job.refNames));
-      const result = { output: null, jobId: ids[index], state: row.state ?? 'unknown', account: labels.get(row.accountId) ?? null, accountSwitches: row.accountSwitches ?? 0, watermark: null, error: null };
+      const result = { output: null, jobId: ids[index], state: row.state ?? 'unknown', account: labels.get(row.accountId) ?? null, accountSwitches: row.accountSwitches ?? 0, watermark: null, error: null, error_code: null, quota_reset_at: null };
       if (found) {
         const base = options.name || `image-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}`;
         result.output = freeName(options.out, jobs.length > 1 ? `${base}-${index + 1}` : base, path.extname(found).toLowerCase());
@@ -185,6 +187,41 @@ async function main() {
       } else {
         const text = await call('gemini_output', { job_id: ids[index], max_chars: 2000 }).catch(() => null);
         result.error = String(row.lastError || row.lastText || text?.stdout || 'no image was produced').slice(-500);
+        // The model quota of an account can be used up while its general limits look fine, and the job still ends
+        // "succeeded" with the 429 only in its text. Treat that as a quota failure and try the other accounts.
+        const full = `${result.error} ${text?.stdout ?? ''} ${text?.stderr ?? ''}`;
+        const quota = classifyFailure(full);
+        if (quota.kind === 'quota') {
+          result.error_code = 'quota_exhausted';
+          result.quota_reset_at = quota.resetAt ?? null;
+          const tried = new Set([row.accountId].filter(Boolean));
+          const spare = () => poolAfter.rows.filter(account => ['ready', 'busy'].includes(account.state) && !tried.has(account.id));
+          let next;
+          while (!found2 && (next = spare()[0])) {
+            tried.add(next.id);
+            console.error(`[${index + 1}/${jobs.length}] model quota used up on ${labels.get(row.accountId) ?? '?'}; retrying on ${next.label}`);
+            const again = await call('gemini_dispatch', { cwd: job.cwd, prompt: job.prompt, title: `image: ${options.description.slice(0, 80)}`, approval_mode: 'auto_edit', timeout_seconds: options.timeout, account_id: next.id, auto_rotate: false });
+            ids.push(again.jobId);
+            let done = { completed: false, jobs: [] };
+            const limit = Date.now() + (options.timeout + 30) * 1000;
+            while (!done.completed && Date.now() < limit) done = await call('gemini_wait', { job_ids: [again.jobId], timeout_ms: 30000, mode: 'all' });
+            const second = done.jobs?.[0] ?? {};
+            found2 = findImage(path.join(stateDir, 'jobs', again.jobId, 'session-home'), new Set(job.refNames)) ?? findImage(job.cwd, new Set(job.refNames));
+            result.jobId = again.jobId; result.account = next.label; result.state = second.state ?? result.state;
+            if (found2) { result.error = null; result.error_code = null; result.quota_reset_at = null; break; }
+            const more = await call('gemini_output', { job_id: again.jobId, max_chars: 2000 }).catch(() => null);
+            const q2 = classifyFailure(`${second.lastError ?? ''} ${second.lastText ?? ''} ${more?.stdout ?? ''} ${more?.stderr ?? ''}`);
+            if (q2.kind !== 'quota') { result.error = String(second.lastError || second.lastText || more?.stdout || 'no image was produced').slice(-500); result.error_code = null; break; }
+            if (q2.resetAt && (!result.quota_reset_at || q2.resetAt < result.quota_reset_at)) result.quota_reset_at = q2.resetAt;
+          }
+          if (!found2 && result.error_code === 'quota_exhausted') result.state = 'quota_exhausted';
+          if (result.error_code === 'quota_exhausted') result.error = `Image model quota is used up on every account${result.quota_reset_at ? `; earliest reset ${result.quota_reset_at}` : ''}. ${result.error}`.slice(0, 500);
+        }
+      }
+      if (found2) {
+        const base2 = options.name || `image-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}`;
+        result.output = freeName(options.out, jobs.length > 1 ? `${base2}-${index + 1}` : base2, path.extname(found2).toLowerCase());
+        copyFileSync(found2, result.output);
       }
       results.push(result);
     }
