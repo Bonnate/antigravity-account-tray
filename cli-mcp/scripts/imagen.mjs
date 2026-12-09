@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
-import { describePool, summarizePool } from '../src/pool-status.mjs';
+import { describePool, markImageQuota, readImageQuota, summarizePool } from '../src/pool-status.mjs';
 import { classifyFailure } from '../src/quota.mjs';
 
 const IMAGE = /\.(png|jpe?g|webp)$/i;
@@ -144,11 +144,12 @@ async function main() {
   process.once('SIGINT', async () => { await abort(); process.exit(130); });
   try {
     await call('gemini_owner_set_label', { label: 'imagen CLI' });
-    const poolBefore = summarizePool((await call('gemini_accounts')).accounts);
+    const poolBefore = summarizePool((await call('gemini_accounts')).accounts, Date.now(), readImageQuota(stateDir));
     console.error(describePool(poolBefore));
+    if (poolBefore.imageExhaustedUntil) throw new Error(`Image model quota is used up on every account; earliest reset ${poolBefore.imageExhaustedUntil}.`);
     if (poolBefore.blocked) throw new Error('No account can take a job: every account is switched off or needs sign-in. Add or sign in an account in the tray first.');
     for (const job of jobs) {
-      const row = await call('gemini_dispatch', { cwd: job.cwd, prompt: job.prompt, title: `image: ${options.description.slice(0, 80)}`, approval_mode: 'auto_edit', timeout_seconds: options.timeout });
+      const row = await call('gemini_dispatch', { cwd: job.cwd, prompt: job.prompt, title: `image: ${options.description.slice(0, 80)}`, approval_mode: 'auto_edit', timeout_seconds: options.timeout, ...(poolBefore.imageQuota ? { account_id: (poolBefore.rows.find(account => account.state === 'ready') ?? poolBefore.rows.find(account => account.state === 'busy'))?.id } : {}) });
       ids.push(row.jobId);
     }
     console.error(`queued ${ids.length} job(s)`);
@@ -171,7 +172,7 @@ async function main() {
     }
     // Account labels and limits after the run, so the report shows what is left.
     let poolAfter = poolBefore;
-    try { poolAfter = summarizePool((await call('gemini_accounts')).accounts); labels = new Map(poolAfter.rows.map(row => [row.id, row.label])); } catch {}
+    try { poolAfter = summarizePool((await call('gemini_accounts')).accounts, Date.now(), readImageQuota(stateDir)); labels = new Map(poolAfter.rows.map(row => [row.id, row.label])); } catch {}
 
     const results = [];
     for (const [index, job] of jobs.entries()) {
@@ -194,6 +195,7 @@ async function main() {
         if (quota.kind === 'quota') {
           result.error_code = 'quota_exhausted';
           result.quota_reset_at = quota.resetAt ?? null;
+          markImageQuota(stateDir, row.accountId, result.quota_reset_at);
           const tried = new Set([row.accountId].filter(Boolean));
           const spare = () => poolAfter.rows.filter(account => ['ready', 'busy'].includes(account.state) && !tried.has(account.id));
           let next;
@@ -212,6 +214,7 @@ async function main() {
             const more = await call('gemini_output', { job_id: again.jobId, max_chars: 2000 }).catch(() => null);
             const q2 = classifyFailure(`${second.lastError ?? ''} ${second.lastText ?? ''} ${more?.stdout ?? ''} ${more?.stderr ?? ''}`);
             if (q2.kind !== 'quota') { result.error = String(second.lastError || second.lastText || more?.stdout || 'no image was produced').slice(-500); result.error_code = null; break; }
+            markImageQuota(stateDir, next.id, q2.resetAt);
             if (q2.resetAt && (!result.quota_reset_at || q2.resetAt < result.quota_reset_at)) result.quota_reset_at = q2.resetAt;
           }
           if (!found2 && result.error_code === 'quota_exhausted') result.state = 'quota_exhausted';

@@ -86,11 +86,28 @@ function Show-ImagenMessage([string]$Text, [string]$Icon = 'Information') {
     [void][System.Windows.Forms.MessageBox]::Show($Text, (T 'app.name'), 'OK', $Icon)
 }
 # --- Account pool (from the tray's snapshot of the CLI accounts) ------------
-function Get-ImagenAccountState($Account, [datetime]$Now = (Get-Date)) {
+# Image-model quota used up (written by the imagen command): account id -> reset time.
+function Get-ImagenQuotaMap {
+    $map = @{}
+    $dir = if ($env:GEMINI_SUPERVISOR_STATE_DIR) { $env:GEMINI_SUPERVISOR_STATE_DIR } else { Join-Path $env:LOCALAPPDATA 'GeminiCliSupervisorMcp' }
+    $file = Join-Path $dir 'imagen-quota.json'
+    if (Test-Path -LiteralPath $file) {
+        try {
+            $raw = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($property in $raw.PSObject.Properties) {
+                $until = [datetime]::MinValue
+                if ([datetime]::TryParse([string]$property.Value, [ref]$until) -and $until.ToUniversalTime() -gt (Get-Date).ToUniversalTime()) { $map[$property.Name] = $until }
+            }
+        } catch {}
+    }
+    return $map
+}
+function Get-ImagenAccountState($Account, [datetime]$Now = (Get-Date), $QuotaMap = $null) {
     if ($Account.cliEnabled -eq $false) { return 'off' }
     if ($Account.cliReady -eq $false -or $Account.providerUnsupported) { return 'login' }
     $until = [datetime]::MinValue
     if ($Account.cooldownUntil -and [datetime]::TryParse([string]$Account.cooldownUntil, [ref]$until) -and $until.ToUniversalTime() -gt $Now.ToUniversalTime()) { return 'cooling' }
+    if ($QuotaMap -and $Account.cliAccountId -and $QuotaMap.ContainsKey([string]$Account.cliAccountId)) { return 'imageQuota' }
     if ($Account.cliInUse) { return 'busy' }
     if ($Account.cliAvailable -eq $false) { return 'unavailable' }
     return 'ready'
@@ -103,18 +120,19 @@ function Get-ImagenQuotaPercent($Account, [string]$BucketId) {
 function Get-ImagenPool {
     $accounts = @()
     if ($script:UnifiedSnapshot -and $script:UnifiedSnapshot.accounts) { $accounts = @($script:UnifiedSnapshot.accounts | Where-Object { $_.cliAccountId }) }
+    $quotaMap = Get-ImagenQuotaMap
     $rows = @($accounts | ForEach-Object {
         $label = if ($_.label) { [string]$_.label } else { [string]$_.email }
         $minutes = 0
         $until = [datetime]::MinValue
         if ($_.cooldownUntil -and [datetime]::TryParse([string]$_.cooldownUntil, [ref]$until)) { $minutes = [int][Math]::Max(0, [Math]::Ceiling(($until.ToUniversalTime() - (Get-Date).ToUniversalTime()).TotalMinutes)) }
-        [pscustomobject]@{ Id = $_.cliAccountId; Label = $label; State = (Get-ImagenAccountState $_); Minutes = $minutes
+        [pscustomobject]@{ Id = $_.cliAccountId; Label = $label; State = (Get-ImagenAccountState $_ (Get-Date) $quotaMap); Minutes = $minutes; ResetAt = $(if ($quotaMap.ContainsKey([string]$_.cliAccountId)) { $quotaMap[[string]$_.cliAccountId] } else { $null })
             FiveHour = (Get-ImagenQuotaPercent $_ 'gemini-5h'); Weekly = (Get-ImagenQuotaPercent $_ 'gemini-weekly') }
     })
     $count = { param($state) @($rows | Where-Object { $_.State -eq $state }).Count }
     $lows = @($rows | Where-Object { $_.State -in 'ready', 'busy' -and $null -ne $_.FiveHour } | ForEach-Object { $_.FiveHour })
     return [pscustomobject]@{
-        Rows = $rows; Total = $rows.Count; Ready = (& $count 'ready'); Busy = (& $count 'busy'); Cooling = (& $count 'cooling')
+        Rows = $rows; Total = $rows.Count; Ready = (& $count 'ready'); Busy = (& $count 'busy'); Cooling = (& $count 'cooling'); ImageQuota = (& $count 'imageQuota')
         Lowest = $(if ($lows.Count) { ($lows | Measure-Object -Minimum).Minimum } else { $null })
     }
 }
@@ -122,11 +140,14 @@ function Get-ImagenPoolText {
     $pool = Get-ImagenPool
     if ($pool.Total -eq 0) { return (T 'img.pool.none') }
     $text = T 'img.pool.line' $pool.Ready $pool.Busy $pool.Cooling $pool.Total
+    if ($pool.ImageQuota) { $text += (T 'img.pool.imgq' $pool.ImageQuota) }
     if ($null -ne $pool.Lowest) { $text += (T 'img.pool.low' $pool.Lowest) }
     return $text
 }
 function Format-ImagenPoolRow($Row) {
-    $state = if ($Row.State -eq 'cooling') { T 'img.st.cooling' $Row.Minutes } else { T ('img.st.' + $Row.State) }
+    $state = if ($Row.State -eq 'cooling') { T 'img.st.cooling' $Row.Minutes }
+        elseif ($Row.State -eq 'imageQuota' -and $Row.ResetAt) { T 'img.st.imageQuota' ([datetime]$Row.ResetAt).ToLocalTime().ToString('HH:mm') }
+        else { T ('img.st.' + $Row.State) }
     $none = '-'
     $five = if ($null -ne $Row.FiveHour) { "$($Row.FiveHour)%" } else { $none }
     $week = if ($null -ne $Row.Weekly) { "$($Row.Weekly)%" } else { $none }
