@@ -1,4 +1,4 @@
-﻿param([switch]$NoLaunch)
+param([switch]$NoLaunch)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $engine = Join-Path $root 'cli-mcp'
@@ -35,17 +35,6 @@ if (Test-Path -LiteralPath $skillTarget) {
     Copy-Item -LiteralPath $skillSource -Destination $skillTarget
 }
 
-$claudeSkillSource = Join-Path $engine 'skills\claude-cli-mcp\SKILL.md'
-$claudeSkillTarget = Join-Path $configHome 'skills\claude-cli-mcp\SKILL.md'
-if (Test-Path -LiteralPath $claudeSkillTarget) {
-    if ((Get-FileHash -LiteralPath $claudeSkillTarget).Hash -ne (Get-FileHash -LiteralPath $claudeSkillSource).Hash) {
-        throw 'A custom Claude MCP skill exists; it was preserved. Compare it with cli-mcp\skills\claude-cli-mcp\SKILL.md.'
-    }
-} else {
-    New-Item -ItemType Directory -Path (Split-Path -Parent $claudeSkillTarget) -Force | Out-Null
-    Copy-Item -LiteralPath $claudeSkillSource -Destination $claudeSkillTarget
-}
-
 $stateDirectory = if ($env:GEMINI_SUPERVISOR_STATE_DIR) { [IO.Path]::GetFullPath($env:GEMINI_SUPERVISOR_STATE_DIR) } else { Join-Path $env:LOCALAPPDATA 'GeminiCliSupervisorMcp' }
 $backup = Join-Path $stateDirectory ('migration-backups\startup-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -78,4 +67,4 @@ if (-not $NoLaunch) {
     }
 }
 & (Join-Path $root 'install-startup.ps1') -NoLaunch:$NoLaunch
-Write-Host 'Antigravity unified tray, Gemini/Claude MCP, and both Codex skills are installed.'
+Write-Host 'Antigravity unified tray, Gemini MCP, and the Codex skill are installed.'

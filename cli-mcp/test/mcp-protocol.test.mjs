@@ -87,9 +87,8 @@ test("local MCP stdio handshake lists the fixed-model tools and serves health", 
       "gemini_status",
       "gemini_wait",
     ];
-    assert.deepEqual(names, [...geminiNames, ...geminiNames.map(name => name.replace('gemini_', 'claude_'))].sort());
+    assert.deepEqual(names, [...geminiNames].sort());
     assert.deepEqual(tools.tools.find((tool) => tool.name === "gemini_dispatch").inputSchema.properties.model.enum, ['gemini-4-hydrogen-high', 'claude-sonnet-4-6', 'claude-opus-4-6-thinking']);
-    assert.deepEqual(tools.tools.find((tool) => tool.name === "claude_continue").inputSchema.properties.model.enum, ['claude-sonnet-4-6', 'claude-opus-4-6-thinking']);
     assert.equal(tools.tools.find((tool) => tool.name === "gemini_dispatch").inputSchema.properties.max_account_switches.maximum, 100);
 
     const healthCall = await request("tools/call", { name: "gemini_health", arguments: {} });
@@ -109,8 +108,6 @@ test("local MCP stdio handshake lists the fixed-model tools and serves health", 
     const status = await request("tools/call", { name: "gemini_status", arguments: {} });
     assert.deepEqual(JSON.parse(status.content[0].text).jobs, []);
     const geminiOwner = await request('tools/call', { name: 'gemini_owner_info', arguments: {} });
-    const claudeOwner = await request('tools/call', { name: 'claude_owner_info', arguments: {} });
-    assert.equal(geminiOwner.structuredContent.id, claudeOwner.structuredContent.id);
   } finally {
     for (const waiter of waiters.values()) clearTimeout(waiter.timer);
     try { child.stdin.end(); } catch {}

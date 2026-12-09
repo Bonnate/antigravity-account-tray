@@ -6,7 +6,7 @@ A local-only account manager that handles **Antigravity IDE accounts** and **Ant
 
 ### Managed services
 1. **Antigravity IDE**: atomic swap of profile data (the `User` folder) and the Google OAuth refresh token; adding new accounts in an incognito window
-2. **Antigravity CLI & Codex MCP**: automatic account switching at 5% or less remaining quota plus conversation resume, with Claude and Gemini support
+2. **Antigravity CLI & Codex MCP**: automatic account switching at 5% or less remaining quota plus conversation resume
 
 ## Windows unified app
 
@@ -37,7 +37,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-unified.ps1
 
 Node.js is required. The install script prepares the npm dependencies and the pinned official `agy` 1.2.14, and registers the Codex MCP. If there are live MCP jobs it refuses to restart, to preserve them. Autostart of the old Gemini tray is removed only for verified entries, after backing them up, and the unified tray is registered.
 
-In Codex, use the `gemini-cli-mcp` and `claude-cli-mcp` skills and the MCP tools with the corresponding prefix. New conversations load the registered tools, and the current conversation can also query models and quota through the same STDIO MCP.
+In Codex, use the `gemini-cli-mcp` skill and the `gemini_*` MCP tools. New conversations load the registered tools, and the current conversation can also query models and quota through the same STDIO MCP.
 
 ```powershell
 node .\cli-mcp\scripts\mcp-call.mjs gemini_health

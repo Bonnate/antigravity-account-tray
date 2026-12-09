@@ -55,7 +55,7 @@ if [[ -f "$CODEX_DIR/config.toml" ]]; then
   cp -p "$CODEX_DIR/config.toml" "$CODEX_DIR/config.toml.antigravity-backup-$(date +%Y%m%d-%H%M%S)"
 fi
 codex mcp add gemini_cli_account_supervisor -- "$NODE" "$ENGINE/src/server.mjs"
-for skill in gemini-cli-mcp claude-cli-mcp; do
+for skill in gemini-cli-mcp; do
   target="$CODEX_DIR/skills/$skill/SKILL.md"
   source="$ENGINE/skills/$skill/SKILL.md"
   mkdir -p "$(dirname "$target")"

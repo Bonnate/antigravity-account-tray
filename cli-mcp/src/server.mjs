@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { RemoteGeminiSupervisor } from './remote-supervisor.mjs';
-import { AGY_SUPPORTED_MODELS, CLAUDE_MODEL, CLAUDE_OPUS_MODEL } from './agy-model-policy.mjs';
+import { AGY_SUPPORTED_MODELS } from './agy-model-policy.mjs';
 
 const supervisor = new RemoteGeminiSupervisor();
 const server = new McpServer({ name: 'gemini-cli-account-supervisor', version: '0.6.0' }, {
@@ -65,22 +65,5 @@ tool('gemini_continue', 'Continue a terminal job in its exact saved session and 
 tool('gemini_retry', 'Retry a finished job in a fresh session, preserving its model unless explicitly changed. Earlier actions can repeat; prefer continuation when a saved session exists.', followupShape, args => supervisor.call('retry', { jobId: args.job_id, modelFamily: args._modelFamily, options: { ...convertOptions(args), ...(args.prompt ? { prompt: args.prompt } : {}) } }));
 tool('gemini_abort', 'Stop the exact owned queued, running or switching job. Prevents any further account failover.', { job_id: z.string() }, args => supervisor.call('abort', { jobId: args.job_id }));
 tool('gemini_set_concurrency', 'Set the daemon concurrency to 1-8. Account/session/workspace locks still serialize conflicting jobs.', { concurrency: z.number().int().min(1).max(8) }, args => supervisor.call('setConcurrency', args));
-
-// Both families use one daemon, account vault, Owner, and workspace/session locks.
-// Claude follow-ups inherit an owned Claude job rather than silently switching it.
-const claudeModel = z.enum([CLAUDE_MODEL, CLAUDE_OPUS_MODEL]).optional();
-for (const entry of [...definitions]) {
-  const suffix = entry.name.slice('gemini_'.length);
-  const followup = ['continue', 'retry'].includes(suffix);
-  let shape = entry.inputSchema;
-  if (shape?.model) shape = { ...shape, model: claudeModel };
-  if (suffix === 'batch_dispatch') shape = { ...shape, jobs: z.array(z.object({ ...jobShape, model: claudeModel })).min(1).max(20) };
-  tool(`claude_${suffix}`, `Claude through Antigravity CLI with Google login. Sonnet 4.6 defaults; Opus 4.6 Thinking is selectable. ${entry.description}`, shape, args => {
-    if (suffix === 'batch_dispatch') args = { ...args, jobs: args.jobs.map(job => ({ ...job, model: job.model || CLAUDE_MODEL })) };
-    else if (entry.inputSchema?.model && !followup) args = { ...args, model: args.model || CLAUDE_MODEL };
-    if (followup) args = { ...args, _modelFamily: 'claude' };
-    return entry.action(args);
-  }, entry.readOnly);
-}
 
 await server.connect(new StdioServerTransport());

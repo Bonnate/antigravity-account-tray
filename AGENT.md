@@ -48,7 +48,6 @@ flowchart TD
 ### [Service 2] Antigravity CLI and Codex MCP server (`cli-mcp/`)
 - **Structure**: runs on the pinned official `agy` 1.2.14 binary and Node.js daemons (`daemon.mjs`, `server.mjs`).
 - **Multi-account pooling and automatic failover**: if the remaining quota drops to 5% or less, or runs out, while you work in Codex or the CLI, it automatically switches to the next valid account and resumes the session.
-- **Multi-model routing**: supports not only Gemini Pro but also the Claude Sonnet 4.6 and Opus 4.6 Thinking models.
 - **Account removal and archiving**: provides both `archive-cli`, which removes an account only from the CLI list while keeping the IDE profile, and full deletion.
 
 ---

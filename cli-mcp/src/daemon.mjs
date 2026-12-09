@@ -101,7 +101,6 @@ async function invoke(method, args, owner) {
     case 'continue':
     case 'retry': {
       const parent = ownJob(args.jobId, owner);
-      if (args.modelFamily === 'claude' && !parent.model?.startsWith('claude-')) throw new Error('Claude continuation/retry requires an owned Claude job. Start with claude_dispatch for a new Claude task.');
       availableWorkspace(parent.cwd, owner);
       return method === 'continue' ? supervisor.continueJob(args.jobId, args.prompt, args.options || {}) : supervisor.retryJob(args.jobId, args.options || {});
     }

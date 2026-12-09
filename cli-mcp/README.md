@@ -1,14 +1,14 @@
-# Gemini / Claude MCP account switcher: runs on Antigravity CLI
+# Gemini MCP account switcher: runs on Antigravity CLI
 
 This execution engine is **part of the Antigravity unified tray**. For the UI and installation use `run-tray.vbs` and `install-unified.ps1` in the parent folder. Account management, quota checks and MCP job status are provided by the single parent tray; no separate CLI tray is started. [Unified app description](../README.md)
 
-A Windows tray and local STDIO MCP that runs Gemini and Claude work across multiple Google accounts without an API key. **By user choice, the execution engine is the official Antigravity CLI (`agy`).** The existing MCP name and `gemini_*` tools are kept, and `claude_*` tools are provided alongside.
+A Windows tray and local STDIO MCP that runs Gemini work across multiple Google accounts without an API key. **By user choice, the execution engine is the official Antigravity CLI (`agy`).** The MCP name and `gemini_*` tools are kept.
 
 As of 2026-06-18, Google ended support for requests from personal, Google AI Pro and Ultra accounts in the old Gemini CLI. The old CLI returned `UNSUPPORTED_CLIENT`, while real model responses and resuming a conversation on another account were confirmed with the official successor CLI. [Google announcement](https://github.com/google-gemini/gemini-cli/discussions/28017), [official migration guide](https://www.antigravity.google/docs/cli/gcli-migration/)
 
 ## Quick start
 
-Once installed (see below) and with accounts added, run `run-tray.vbs` in the parent folder or choose the CLI default account in the unified tray. In your next Codex conversation you can request work with `$gemini-cli-mcp` or `$claude-cli-mcp`.
+Once installed (see below) and with accounts added, run `run-tray.vbs` in the parent folder or choose the CLI default account in the unified tray. In your next Codex conversation you can request work with `$gemini-cli-mcp`.
 
 An already open conversation may not pick up the new tool list right away. The client below calls the same STDIO MCP tools, so you can use them in the current conversation too.
 
@@ -30,31 +30,13 @@ Example `arguments.json`:
 }
 ```
 
-The default Gemini model is **`gemini-4-hydrogen-high`**, and the default for the `claude_*` tools is **`claude-sonnet-4-6`**. Select Opus with `model: "claude-opus-4-6-thinking"`. All run at **high** effort and never fall back to another model automatically. Warm-ups and structure checks also use the default approval mode `yolo`; state in the prompt which files may be read, and forbid modification, installation, Git changes, restarts and credential access. `yolo` does not enforce those limits, so check the output and file state after the run. Use `plan` when planning mode is explicitly requested or the required read permissions have been verified. Headless `plan` cannot answer permission prompts, so even a file listing command may be auto-denied. State, output and abort are managed through the server's job ID. Even with exit code 0, a permission denial, an empty final response or a missing final result is reported as failure.
-
-## Using Claude
-
-The existing `gemini_cli_account_supervisor` MCP registration also provides 20 `claude_*` tools. No separate daemon or credential store is created. Use `$claude-cli-mcp` in a new Codex conversation. The install script installs both skills. If only setup was requested, no agent is run.
-
-First check `claude_health`, `claude_models` and `claude_owner_info`, set an owner label, then call `claude_dispatch`. State, output, abort, resume, retry and batch use the tools with the same prefix. Resume and retry keep the original model, and the Claude tools do not arbitrarily resume Gemini jobs.
-
-```json
-{
-  "cwd": "C:\\Projects\\my-project",
-  "model": "claude-opus-4-6-thinking",
-  "prompt": "Read only README.md and package.json and explain the structure. Do not modify files or run commands.",
-  "approval_mode": "yolo",
-  "timeout_seconds": 120
-}
-```
-
-In the official `/usage`, `gemini-weekly` and `gemini-5h` are checked for Gemini, and `3p-weekly` and `3p-5h` for Claude. Sonnet and Opus share the Claude/GPT bucket. If the actual remaining fraction of any relevant bucket is 0, it switches to another account without calling the model. Exhaustion waits are kept separately per model family, while short-term account-wide rate limits are preserved. `claude_quota` checks quota without model tokens and states when an in-use account shows a cached value.
+The default Gemini model is **`gemini-4-hydrogen-high`** and runs at **high** effort and never fall back to another model automatically. Warm-ups and structure checks also use the default approval mode `yolo`; state in the prompt which files may be read, and forbid modification, installation, Git changes, restarts and credential access. `yolo` does not enforce those limits, so check the output and file state after the run. Use `plan` when planning mode is explicitly requested or the required read permissions have been verified. Headless `plan` cannot answer permission prompts, so even a file listing command may be auto-denied. State, output and abort are managed through the server's job ID. Even with exit code 0, a permission denial, an empty final response or a missing final result is reported as failure.
 
 If the current conversation's tool list is stale, you can check the new registration read-only:
 
 ```powershell
 node scripts/mcp-call.mjs --list
-node scripts/mcp-call.mjs claude_models
+node scripts/mcp-call.mjs gemini_models
 ```
 
 When running work from an alternative MCP client, check and keep the current conversation's owner. A separate connection without a stable conversation ID becomes a new owner. Do not use another conversation's owner or recovery token.
@@ -112,7 +94,7 @@ Automatic account selection for new jobs and replacement candidates after exhaus
 
 During a run, actual `AGY_ERROR`, native error events and the agent error log of this run are also watched. On account exhaustion such as `Individual quota reached`, the CLI's internal retries are stopped and the work is resumed automatically on another account with **`--conversation <exact ID>`**. The same job home and completed files are kept, and the next account's actual quota is checked too. Switching does not change the default account chosen in the tray.
 
-You can check manually with `gemini_quota` / `claude_quota` or the tray's quota check for a selected account. Account status shows the last actual remaining fraction and when it was checked. In-use accounts are marked as cached. A failed check or unknown response format leaves the remaining quota as `unknown`, and the decision is made from actual run errors.
+You can check manually with `gemini_quota` or the tray's quota check for a selected account. Account status shows the last actual remaining fraction and when it was checked. In-use accounts are marked as cached. A failed check or unknown response format leaves the remaining quota as `unknown`, and the decision is made from actual run errors.
 
 If an initial failure produced neither a conversation ID nor any tool execution, it is retried with the original instruction. If tools ran but there is no conversation ID, it is not repeated automatically. Authentication failures, general errors and unsupported accounts do not rotate automatically.
 
@@ -132,7 +114,6 @@ Short per-minute limits allow native retries. Quota wording inside a successful 
 | Resume and abort | `gemini_continue`, `gemini_retry`, `gemini_abort` |
 | Accounts and policy | `gemini_account_select`, `gemini_account_clear_cooldown`, `gemini_account_set_enabled`, `gemini_rotation`, `gemini_set_concurrency` |
 
-Every `gemini_*` tool in the table has a corresponding `claude_*` tool. Claude runs and queries default to Sonnet, and resume and retry keep the model of the existing Claude job. Owner, state, accounts and policy use the same service scope.
 
 The shared execution server keeps jobs running after an MCP connection closes. The owner is generated automatically from `CODEX_THREAD_ID`, and access to another conversation's jobs, output and cancellation is blocked. Clients without an ID use a separate owner and a private recovery token. Do not share the recovery token with other conversations.
 
