@@ -54,7 +54,7 @@ For how exhaustion is determined and conversations are resumed, see the [CLI/MCP
 
 ### Gemini Image menu (Windows tray)
 
-The tray has a **Gemini Image** section: **Create Image...** opens a window for the description, aspect ratio, number of images (1-8), up to 3 reference images and the save folder. Up to two images generate at a time; a balloon tells you when they are done (click it to open the newest), and **Recent Images** lists the last 10. Settings and history are kept in `%APPDATA%\Antigravity` (`imagen-settings.json`, `imagen-history.json`). The code is in `imagen-tray.ps1`; it calls the same `imagen` command as below.
+The tray has a **Gemini Image** section: **Create Image...** opens a window for the description, aspect ratio, number of images (1-8), up to 3 reference images and the save folder. The menu also shows the account pool (how many accounts are ready, busy or cooling down, and the lowest 5-hour limit left) with a per-account list, and the balloon names the account that made the images. Up to two images generate at a time; a balloon tells you when they are done (click it to open the newest), and **Recent Images** lists the last 10. Settings and history are kept in `%APPDATA%\Antigravity` (`imagen-settings.json`, `imagen-history.json`). The code is in `imagen-tray.ps1`; it calls the same `imagen` command as below.
 
 The window has a **Remove watermark afterwards** switch (on by default). It does nothing unless a local cleaner is installed (`IMAGEN_CLEANER_DIR`, or an `imagen-helper` folder in this checkout, which is kept out of the repository).
 

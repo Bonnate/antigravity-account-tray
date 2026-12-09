@@ -85,10 +85,67 @@ function Format-ImagenShort([string]$Text, [int]$Length) {
 function Show-ImagenMessage([string]$Text, [string]$Icon = 'Information') {
     [void][System.Windows.Forms.MessageBox]::Show($Text, (T 'app.name'), 'OK', $Icon)
 }
+# --- Account pool (from the tray's snapshot of the CLI accounts) ------------
+function Get-ImagenAccountState($Account, [datetime]$Now = (Get-Date)) {
+    if ($Account.cliEnabled -eq $false) { return 'off' }
+    if ($Account.cliReady -eq $false -or $Account.providerUnsupported) { return 'login' }
+    $until = [datetime]::MinValue
+    if ($Account.cooldownUntil -and [datetime]::TryParse([string]$Account.cooldownUntil, [ref]$until) -and $until.ToUniversalTime() -gt $Now.ToUniversalTime()) { return 'cooling' }
+    if ($Account.cliInUse) { return 'busy' }
+    if ($Account.cliAvailable -eq $false) { return 'unavailable' }
+    return 'ready'
+}
+function Get-ImagenQuotaPercent($Account, [string]$BucketId) {
+    $bucket = @($Account.quota.buckets | Where-Object { $_.id -eq $BucketId }) | Select-Object -First 1
+    if ($bucket -and $null -ne $bucket.remainingPercent) { return [int][Math]::Round([double]$bucket.remainingPercent) }
+    return $null
+}
+function Get-ImagenPool {
+    $accounts = @()
+    if ($script:UnifiedSnapshot -and $script:UnifiedSnapshot.accounts) { $accounts = @($script:UnifiedSnapshot.accounts | Where-Object { $_.cliAccountId }) }
+    $rows = @($accounts | ForEach-Object {
+        $label = if ($_.label) { [string]$_.label } else { [string]$_.email }
+        $minutes = 0
+        $until = [datetime]::MinValue
+        if ($_.cooldownUntil -and [datetime]::TryParse([string]$_.cooldownUntil, [ref]$until)) { $minutes = [int][Math]::Max(0, [Math]::Ceiling(($until.ToUniversalTime() - (Get-Date).ToUniversalTime()).TotalMinutes)) }
+        [pscustomobject]@{ Id = $_.cliAccountId; Label = $label; State = (Get-ImagenAccountState $_); Minutes = $minutes
+            FiveHour = (Get-ImagenQuotaPercent $_ 'gemini-5h'); Weekly = (Get-ImagenQuotaPercent $_ 'gemini-weekly') }
+    })
+    $count = { param($state) @($rows | Where-Object { $_.State -eq $state }).Count }
+    $lows = @($rows | Where-Object { $_.State -in 'ready', 'busy' -and $null -ne $_.FiveHour } | ForEach-Object { $_.FiveHour })
+    return [pscustomobject]@{
+        Rows = $rows; Total = $rows.Count; Ready = (& $count 'ready'); Busy = (& $count 'busy'); Cooling = (& $count 'cooling')
+        Lowest = $(if ($lows.Count) { ($lows | Measure-Object -Minimum).Minimum } else { $null })
+    }
+}
+function Get-ImagenPoolText {
+    $pool = Get-ImagenPool
+    if ($pool.Total -eq 0) { return (T 'img.pool.none') }
+    $text = T 'img.pool.line' $pool.Ready $pool.Busy $pool.Cooling $pool.Total
+    if ($null -ne $pool.Lowest) { $text += (T 'img.pool.low' $pool.Lowest) }
+    return $text
+}
+function Format-ImagenPoolRow($Row) {
+    $state = if ($Row.State -eq 'cooling') { T 'img.st.cooling' $Row.Minutes } else { T ('img.st.' + $Row.State) }
+    $none = '-'
+    $five = if ($null -ne $Row.FiveHour) { "$($Row.FiveHour)%" } else { $none }
+    $week = if ($null -ne $Row.Weekly) { "$($Row.Weekly)%" } else { $none }
+    return (T 'img.pool.row' $Row.Label $state $five $week)
+}
+# Accounts that are running image jobs right now.
+function Get-ImagenWorkingAccounts {
+    if (-not ($script:UnifiedSnapshot -and $script:UnifiedSnapshot.activeJobs)) { return @() }
+    $ids = @($script:UnifiedSnapshot.activeJobs | Where-Object { $_.title -like 'image:*' -and $_.accountId } | ForEach-Object { $_.accountId } | Select-Object -Unique)
+    $pool = Get-ImagenPool
+    return @($ids | ForEach-Object { $id = $_; $row = $pool.Rows | Where-Object { $_.Id -eq $id } | Select-Object -First 1; if ($row) { $row.Label } })
+}
 function Get-ImagenStatusText {
     $running = @($script:ImagenJobs | Where-Object { $_.Process }).Count
     if ($script:ImagenJobs.Count -eq 0) { return (T 'img.idle') }
-    return (T 'img.busy' $running ($script:ImagenJobs.Count - $running))
+    $text = T 'img.busy' $running ($script:ImagenJobs.Count - $running)
+    $who = @(Get-ImagenWorkingAccounts)
+    if ($who.Count) { $text += ' (' + ($who -join ', ') + ')' }
+    return $text
 }
 
 # --- Generation -------------------------------------------------------------
@@ -132,6 +189,10 @@ function Complete-ImagenJob($Job) {
         $script:ImagenLastOutput = [string]$made[-1].output
         $failed = @($results).Count - $made.Count
         $suffix = if ($failed) { T 'img.failedSuffix' $failed } else { '' }
+        $used = @($made | Where-Object { $_.account } | ForEach-Object { [string]$_.account } | Select-Object -Unique)
+        $switched = @($made | Where-Object { $_.accountSwitches -gt 0 }).Count
+        if ($used.Count) { $suffix += (T 'img.via' ($used -join ', ')) }
+        if ($switched) { $suffix += (T 'img.switched' $switched) }
         Show-Notification (T 'app.name') (T 'img.done' $made.Count $suffix)
     } else {
         $reason = if ($results) { [string](@($results)[0].error) } else { (([string]$Job.Err.Result) -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 2) -join ' ' }
@@ -222,6 +283,7 @@ function Show-ImagenDialog {
     $watermark.Checked = [bool]$settings.removeWatermark
     & $add $watermark 12 366 400 22
 
+    & $label (Get-ImagenPoolText) 12 392
     $ok = New-Object System.Windows.Forms.Button; $ok.Text = T 'img.dlg.go'; $ok.DialogResult = 'OK'
     & $add $ok 330 416 88 30
     $cancel = New-Object System.Windows.Forms.Button; $cancel.Text = T 'common.cancel'; $cancel.DialogResult = 'Cancel'
@@ -256,6 +318,17 @@ function Add-ImagenMenuItems($Menu) {
     $script:ImagenStatusItem = New-NativeItem (Get-ImagenStatusText) $null
     $script:ImagenStatusItem.Enabled = $false
     $Menu.MenuItems.Add($script:ImagenStatusItem) | Out-Null
+    $script:ImagenPoolItem = New-NativeItem (Get-ImagenPoolText) $null
+    $Menu.MenuItems.Add($script:ImagenPoolItem) | Out-Null
+    $script:ImagenPoolItem.Add_Popup({
+        $script:ImagenPoolItem.MenuItems.Clear()
+        foreach ($row in @((Get-ImagenPool).Rows)) {
+            $line = New-NativeItem (Format-ImagenPoolRow $row) $null
+            $line.Enabled = $false
+            $script:ImagenPoolItem.MenuItems.Add($line) | Out-Null
+        }
+    })
+    $script:ImagenPoolItem.MenuItems.Add((New-NativeItem '.' $null)) | Out-Null
     $recent = New-NativeItem (T 'img.recent') $null
     $recent.Add_Popup({
         $recent.MenuItems.Clear()
@@ -273,4 +346,7 @@ function Add-ImagenMenuItems($Menu) {
     $Menu.MenuItems.Add((New-NativeItem (T 'img.openOut') { $folder = [string](Get-ImagenSettings).outputDir; New-Item -ItemType Directory -Force -Path $folder | Out-Null; Open-ImagenPath $folder })) | Out-Null
     $Menu.MenuItems.Add('-') | Out-Null
 }
-function Update-ImagenStatus { if ($script:ImagenStatusItem) { $script:ImagenStatusItem.Text = Get-ImagenStatusText } }
+function Update-ImagenStatus {
+    if ($script:ImagenStatusItem) { $script:ImagenStatusItem.Text = Get-ImagenStatusText }
+    if ($script:ImagenPoolItem) { $script:ImagenPoolItem.Text = Get-ImagenPoolText }
+}

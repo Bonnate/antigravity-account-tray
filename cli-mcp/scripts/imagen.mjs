@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
+import { describePool, summarizePool } from '../src/pool-status.mjs';
 
 const IMAGE = /\.(png|jpe?g|webp)$/i;
 const USAGE = `usage: imagen "description" [options]
@@ -142,26 +143,41 @@ async function main() {
   process.once('SIGINT', async () => { await abort(); process.exit(130); });
   try {
     await call('gemini_owner_set_label', { label: 'imagen CLI' });
+    const poolBefore = summarizePool((await call('gemini_accounts')).accounts);
+    console.error(describePool(poolBefore));
+    if (poolBefore.blocked) throw new Error('No account can take a job: every account is switched off or needs sign-in. Add or sign in an account in the tray first.');
     for (const job of jobs) {
       const row = await call('gemini_dispatch', { cwd: job.cwd, prompt: job.prompt, title: `image: ${options.description.slice(0, 80)}`, approval_mode: 'auto_edit', timeout_seconds: options.timeout });
       ids.push(row.jobId);
     }
     console.error(`queued ${ids.length} job(s)`);
     let rows = [];
+    let labels = new Map(poolBefore.rows.map(row => [row.id, row.label]));
+    const seen = new Map();
+    const report = () => {
+      rows.forEach((row, index) => {
+        const label = labels.get(row.accountId) ?? row.accountId ?? '-';
+        const line = `[${index + 1}/${rows.length}] ${row.state}${row.accountId ? ` on ${label}` : ''}${row.accountSwitches ? ` (switched ${row.accountSwitches}x)` : ''}`;
+        if (seen.get(row.jobId) !== line) { seen.set(row.jobId, line); console.error(line); }
+      });
+    };
     const end = Date.now() + (options.timeout + 30) * 1000;
     while (!finished && Date.now() < end) {
       const state = await call('gemini_wait', { job_ids: ids, timeout_ms: 30000, mode: 'all' });
       rows = state.jobs;
       finished = state.completed;
-      if (!finished) console.error(rows.map(row => row.state).join(', '));
+      report();
     }
+    // Account labels and limits after the run, so the report shows what is left.
+    let poolAfter = poolBefore;
+    try { poolAfter = summarizePool((await call('gemini_accounts')).accounts); labels = new Map(poolAfter.rows.map(row => [row.id, row.label])); } catch {}
 
     const results = [];
     for (const [index, job] of jobs.entries()) {
       const row = rows.find(item => item.jobId === ids[index]) ?? {};
       const found = findImage(path.join(stateDir, 'jobs', ids[index], 'session-home'), new Set(job.refNames))
         ?? findImage(job.cwd, new Set(job.refNames));
-      const result = { output: null, jobId: ids[index], state: row.state ?? 'unknown', accountSwitches: row.accountSwitches ?? 0, watermark: null, error: null };
+      const result = { output: null, jobId: ids[index], state: row.state ?? 'unknown', account: labels.get(row.accountId) ?? null, accountSwitches: row.accountSwitches ?? 0, watermark: null, error: null };
       if (found) {
         const base = options.name || `image-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}`;
         result.output = freeName(options.out, jobs.length > 1 ? `${base}-${index + 1}` : base, path.extname(found).toLowerCase());
@@ -180,13 +196,16 @@ async function main() {
       note = cleaned.note ?? null;
       cleaned.rows?.forEach((item, i) => { made[i].watermark = item.watermark; made[i].error = item.error; });
     }
-    if (options.json) console.log(JSON.stringify({ results, note }));
+    const pool = { text: describePool(poolAfter), ...Object.fromEntries(['total', 'ready', 'busy', 'cooling', 'off', 'login', 'lowestFiveHour'].map(key => [key, poolAfter[key]])), accounts: poolAfter.rows };
+    if (options.json) console.log(JSON.stringify({ results, note, pool }));
     else {
       for (const result of results) {
         const mark = result.watermark === true ? '  (watermark removed)' : result.watermark === false ? '  (no watermark found)' : '';
-        console.log(result.output ? `OK   ${result.output}${mark}` : `FAIL ${result.state}: ${result.error}`);
+        const via = result.account ? `  [${result.account}${result.accountSwitches ? `, switched ${result.accountSwitches}x` : ''}]` : '';
+        console.log(result.output ? `OK   ${result.output}${mark}${via}` : `FAIL ${result.state}: ${result.error}${via}`);
       }
       if (note) console.log(`note: ${note}`);
+      console.log(pool.text);
     }
     if (results.some(result => !result.output || result.error)) process.exitCode = 1;
   } finally {
