@@ -2,8 +2,8 @@
 # Each image is one job on the CLI account pool (cli-mcp\scripts\imagen.mjs), so account routing and quota
 # switching apply. Dot-sourced by unified-cli.ps1. Needs: T, New-NativeItem, Show-Notification (tray.ps1).
 # Settings and history live in %APPDATA%\Antigravity, never in the repository.
-# Watermark removal is optional: it runs only when a local cleaner is installed (IMAGEN_CLEANER_DIR or a sibling
-# "antigravity-imagen-helper" folder) and the menu switch is on.
+# Watermark removal is optional: it runs only when a local cleaner is installed (IMAGEN_CLEANER_DIR or the imagen-helper folder
+# of this checkout) and the menu switch is on.
 if (-not $AppDir) { $AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $script:ImagenMaxRunning = 2
 $script:ImagenMaxHistory = 30

@@ -86,7 +86,7 @@ function freeName(dir, base, ext) {
 
 async function cleanFiles(files) {
   const dir = process.env.IMAGEN_CLEANER_DIR
-    || fileURLToPath(new URL('../../../antigravity-imagen-helper', import.meta.url));
+    || fileURLToPath(new URL('../../imagen-helper', import.meta.url));
   const python = path.join(dir, '.venv', 'Scripts', 'python.exe');
   const script = path.join(dir, 'imagen_helper.py');
   if (!existsSync(python) || !existsSync(script)) return { note: `post-processor not installed: ${dir}` };

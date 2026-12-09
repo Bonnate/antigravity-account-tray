@@ -56,7 +56,7 @@ For how exhaustion is determined and conversations are resumed, see the [CLI/MCP
 
 The tray has a **Gemini Image** section: **Create Image...** opens a window for the description, aspect ratio, number of images (1-8), up to 3 reference images and the save folder. Up to two images generate at a time; a balloon tells you when they are done (click it to open the newest), and **Recent Images** lists the last 10. Settings and history are kept in `%APPDATA%\Antigravity` (`imagen-settings.json`, `imagen-history.json`). The code is in `imagen-tray.ps1`; it calls the same `imagen` command as below.
 
-The window has a **Remove watermark afterwards** switch. It does nothing unless a local cleaner is installed (`IMAGEN_CLEANER_DIR`, or a sibling `antigravity-imagen-helper` folder); this repository does not include one.
+The window has a **Remove watermark afterwards** switch. It does nothing unless a local cleaner is installed (`IMAGEN_CLEANER_DIR`, or an `imagen-helper` folder in this checkout, which is kept out of the repository).
 
 ## Image generation from the command line
 

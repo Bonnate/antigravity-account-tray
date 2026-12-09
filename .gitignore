@@ -30,3 +30,6 @@ cli-mcp/docs/verification*
 cli-mcp/docs/test-results*
 cli-mcp/docs/quota-live-verification.json
 aliases.json
+
+# Local watermark cleaner (derived from a private project, not published)
+imagen-helper/
