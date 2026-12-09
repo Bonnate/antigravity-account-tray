@@ -1,4 +1,4 @@
-# Antigravity unified account manager: IDE profiles + CLI accounts + MCP execution engine
+﻿# Antigravity unified account manager: IDE profiles + CLI accounts + MCP execution engine
 # How it works: right-click the tray > "Switch Account" > pick an account
 #       = quit Antigravity > replace %APPDATA%\Antigravity\User with the saved profile
 #         + replace the login token in Windows Credential Manager (gemini:antigravity) with the profile token > relaunch

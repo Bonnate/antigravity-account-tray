@@ -1,4 +1,4 @@
-param([switch]$NoLaunch)
+﻿param([switch]$NoLaunch)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $engine = Join-Path $root 'cli-mcp'

@@ -1,4 +1,4 @@
-# Shared account UI and the embedded CLI/MCP bridge. IDE switching stays in tray.ps1.
+﻿# Shared account UI and the embedded CLI/MCP bridge. IDE switching stays in tray.ps1.
 . (Join-Path $AppDir 'imagen-tray.ps1')
 $script:CliEngineDir = Join-Path $AppDir 'cli-mcp'
 $script:CliBridge = Join-Path $script:CliEngineDir 'scripts\tray-bridge.mjs'
