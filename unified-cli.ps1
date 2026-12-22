@@ -1,5 +1,4 @@
 ﻿# Shared account UI and the embedded CLI/MCP bridge. IDE switching stays in tray.ps1.
-. (Join-Path $AppDir 'imagen-tray.ps1')
 $script:CliEngineDir = Join-Path $AppDir 'cli-mcp'
 $script:CliBridge = Join-Path $script:CliEngineDir 'scripts\tray-bridge.mjs'
 $script:AddAccountTimer = $null
@@ -855,10 +854,6 @@ function Build-UnifiedNativeMenu {
     $ctx.MenuItems.Add($script:CliRotationItem)|Out-Null
     $ctx.MenuItems.Add((New-NativeItem (T 'menu.jobs') { try { Show-UnifiedJobs } catch { Show-UnifiedError $_ } }))|Out-Null
 
-    # Gemini image section
-    $ctx.MenuItems.Add('-')|Out-Null
-    Add-ImagenMenuItems $ctx
-
     # 3. Usage & management section
     $ctx.MenuItems.Add((New-UnifiedSectionHeader (T 'section.usage')))|Out-Null
     $script:UsageMenu=New-NativeItem (T 'menu.usage') $null
@@ -904,11 +899,11 @@ function Build-UnifiedNativeMenu {
     $ctx.MenuItems.Add($tools)|Out-Null
 
     $ctx.MenuItems.Add('-')|Out-Null
-    $ctx.MenuItems.Add((New-NativeItem (T 'menu.exit') { Stop-ImagenJobs; Stop-IdeAutoSwitchTimer; Stop-UnifiedQuotaAutoRefreshTimer; $script:notify.Visible=$false; $script:AppContext.ExitThread() }))|Out-Null
+    $ctx.MenuItems.Add((New-NativeItem (T 'menu.exit') { Stop-IdeAutoSwitchTimer; Stop-UnifiedQuotaAutoRefreshTimer; $script:notify.Visible=$false; $script:AppContext.ExitThread() }))|Out-Null
     $ctx.Add_Popup({
         Refresh-UnifiedSnapshot; Reset-AliasCache
         if (Get-Command Reset-SubscriptionCache -ErrorAction SilentlyContinue) { Reset-SubscriptionCache }
-        Update-SwitchMenuItems $script:SwitchMenu; Update-IdeAutoSwitchMenu; Update-UnifiedCliMenu; Update-UnifiedUsageMenu; Update-ImagenStatus; Update-Tooltip
+        Update-SwitchMenuItems $script:SwitchMenu; Update-IdeAutoSwitchMenu; Update-UnifiedCliMenu; Update-UnifiedUsageMenu; Update-Tooltip
         $jobs=@($script:UnifiedSnapshot.activeJobs)
         $script:CliWorkItem.Text=if ($jobs.Count) { T 'menu.cliWork' (($jobs|ForEach-Object {
             $j=$_; $a=$script:UnifiedSnapshot.accounts|Where-Object cliAccountId -eq $j.accountId|Select-Object -First 1

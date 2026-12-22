@@ -1165,17 +1165,12 @@ if (-not $NoRun) {
     $loginSync.Add_Tick({ try { if (-not $script:AddAccount -and (Sync-ActiveLogin)) { Update-Tooltip } } catch {} })
     try { [void](Sync-ActiveLogin) } catch {}
     $loginSync.Start()
-    $imagenTimer = New-Object System.Windows.Forms.Timer
-    $imagenTimer.Interval = 1000
-    $imagenTimer.Add_Tick({ try { Step-ImagenJobs } catch {} })
-    $imagenTimer.Start()
 
     $script:AppContext = New-Object System.Windows.Forms.ApplicationContext
     [System.Windows.Forms.Application]::Run($script:AppContext)
     if (Get-Command Stop-UnifiedQuotaAutoRefreshTimer -ErrorAction SilentlyContinue) { Stop-UnifiedQuotaAutoRefreshTimer }
     if (Get-Command Stop-IdeAutoSwitchTimer -ErrorAction SilentlyContinue) { Stop-IdeAutoSwitchTimer }
     $loginSync.Stop(); $loginSync.Dispose()
-    $imagenTimer.Stop(); $imagenTimer.Dispose(); Stop-ImagenJobs
     $script:notify.Visible = $false
     $script:notify.Dispose()
     if ($mutex) { $mutex.ReleaseMutex() }
