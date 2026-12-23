@@ -52,16 +52,6 @@ For how exhaustion is determined and conversations are resumed, see the [CLI/MCP
 
 ---
 
-## Image generation from the command line
-
-```powershell
-.\imagen.cmd "a red paper boat on calm water" -a 16:9 -o .\images
-```
-
-Each image is one `agy` job on the CLI account pool, so the tray's account routing, quota check and auto-switch setting apply. Options: `-n 1..8`, `-r reference.png` (up to 3), `-a ratio`, `--name`, `--timeout`, `--json`. If the local cleaner is present (`IMAGEN_CLEANER_DIR` or `imagen-helper/`), it runs on the results automatically; `--no-clean` skips it, and `imagen clean FILE...` cleans files that already exist. To install the `gemini-imagen` skill for Claude Code, Codex and Antigravity, run `cli-mcp/scripts/install-imagen-skill.ps1`.
-
----
-
 ## Key features
 
 - **One-click account switching**:
