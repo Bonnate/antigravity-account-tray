@@ -57,7 +57,7 @@ test('native AGY event stream switches accounts while preserving conversation an
   assert.equal(continued.state, 'succeeded', continued.lastError); assert.equal(attempts()[2].resume, ended.sessionId); assert.equal(existsSync(agyTokenFile(rows[0].home)), false);
   assert.equal((await supervisor.modelsInfo()).verification, 'live authenticated official agy models response');
 });
-test('AGY quota exhaustion is bounded, but auth and a different-runtime continuation never rotate', { skip }, async t => {
+test('AGY quota exhaustion is bounded; with failover off auth stops, and a different-runtime continuation never rotates', { skip }, async t => {
   const { supervisor, cwd, attempts } = await setup(t, 'quota-all');
   const job = supervisor.createJob({ cwd, prompt: 'Finish', timeoutSeconds: 15, maxAccountSwitches: 1 });
   const ended = (await supervisor.wait([job.jobId], 13000)).jobs[0]; assert.equal(ended.state, 'quota_exhausted'); assert.equal(attempts().length, 2);
@@ -65,7 +65,7 @@ test('AGY quota exhaustion is bounded, but auth and a different-runtime continua
   supervisor.accounts.clearCooldown('agy-0'); supervisor.accounts.markProviderUnsupported('agy-0', 'gemini');
   assert.equal(supervisor.listAccounts().find(row => row.id === 'agy-0').available, true, 'retired Gemini client support must not disable AGY');
   process.env.GEMINI_SUPERVISOR_TEST_MODE = 'auth';
-  const auth = supervisor.createJob({ cwd, prompt: 'Finish', timeoutSeconds: 15, accountId: 'agy-0' });
+  const auth = supervisor.createJob({ cwd, prompt: 'Finish', timeoutSeconds: 15, accountId: 'agy-0', failover: false });
   const failed = (await supervisor.wait([auth.jobId], 13000)).jobs[0]; assert.equal(failed.state, 'authentication_required'); assert.equal(failed.accountSwitches, 0);
 });
 test('credential renewal resumes the same account without consuming quota switch allowance', { skip }, async t => {

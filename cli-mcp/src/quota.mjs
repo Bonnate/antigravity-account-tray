@@ -2,6 +2,8 @@
 export function classifyFailure(text, now = Date.now()) {
   const message = typeof text === 'object' && text ? JSON.stringify(text) : String(text || '');
   if (/UNSUPPORTED_CLIENT|client is no longer supported|IneligibleTierError/i.test(message)) return { kind: 'provider_unsupported' };
+  // The account must be verified again in a browser before it can serve requests.
+  if (/Eligibility check failed|not eligible for Antigravity|verify your account (?:to|in)/i.test(message)) return { kind: 'authentication' };
   if (/invalid_grant|unauthenticated|authentication (?:failed|required)|not (?:logged|signed) in|login required|sign[ -]?in (?:is )?required|manual authorization is required|re-?authenticat|run.*(?:gemini|login).*auth/i.test(message)) return { kind: 'authentication' };
   if (!/\b429\b|RESOURCE_EXHAUSTED|TerminalQuotaError|RetryableQuotaError|Individual quota reached|quota.{0,60}(exceed|exhaust|limit|reached|deplet)|rate.?limit|too many requests|resource exhausted/i.test(message)) return { kind: 'failure' };
   const daily = /TerminalQuotaError|daily|per.?day|24\s*h|reset.*tomorrow/i.test(message);
@@ -31,11 +33,18 @@ export function nativeAgyError(line) {
   try { return JSON.parse(match[1]); } catch { return null; }
 }
 
-export const DEFAULT_ROTATION = Object.freeze({ enabled: true, maxAccountSwitches: 20, quotaCooldownSeconds: 3600, dailyCooldownSeconds: 86400, minRemainingPercent: 5 });
+// accountFailover: when the account running a job dies (sign-in lost, account not eligible,
+// the CLI crashed or stopped producing output), continue the exact conversation on the next
+// account. Crashes and stalls may not be the account's fault, so they spend a small budget
+// (maxFailureSwitches); sign-in and eligibility failures are always the account's.
+export const DEFAULT_ROTATION = Object.freeze({ enabled: true, maxAccountSwitches: 20, quotaCooldownSeconds: 3600, dailyCooldownSeconds: 86400, minRemainingPercent: 5, accountFailover: true, maxFailureSwitches: 2, stallSeconds: 900 });
 
 export function rotationPolicy(value = {}) {
   const policy = { ...DEFAULT_ROTATION, ...value };
   if (typeof policy.enabled !== 'boolean') throw new Error('rotation.enabled must be a boolean.');
+  if (typeof policy.accountFailover !== 'boolean') throw new Error('rotation.accountFailover must be a boolean.');
+  if (!Number.isInteger(policy.maxFailureSwitches) || policy.maxFailureSwitches < 0 || policy.maxFailureSwitches > 20) throw new Error('Invalid rotation setting: maxFailureSwitches.');
+  if (!Number.isInteger(policy.stallSeconds) || policy.stallSeconds < 0 || policy.stallSeconds > 86400) throw new Error('Invalid rotation setting: stallSeconds.');
   for (const key of ['maxAccountSwitches', 'quotaCooldownSeconds', 'dailyCooldownSeconds']) {
     const minimum = key === 'maxAccountSwitches' ? 0 : 1;
     const maximum = key === 'maxAccountSwitches' ? 100 : 604800;

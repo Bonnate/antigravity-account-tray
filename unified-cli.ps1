@@ -223,6 +223,7 @@ function Update-UnifiedCliMenu {
         $script:CliRotationItem.Text = if ($cliThreshold -gt 0) { T 'menu.cliRotationPct' $cliThreshold } else { T 'menu.cliRotationEmpty' }
         $script:CliRotationItem.Checked = [bool]$script:UnifiedSnapshot.rotation.enabled
     }
+    if ($script:CliFailoverItem) { $script:CliFailoverItem.Checked = $script:UnifiedSnapshot.rotation.accountFailover -ne $false }
 }
 function Update-UnifiedUsageMenu {
     if (-not $script:UsageMenu) { return }
@@ -852,6 +853,11 @@ function Build-UnifiedNativeMenu {
         try { $mode=if ($script:UnifiedSnapshot.rotation.enabled) {'off'} else {'on'}; Invoke-UnifiedCommand @('rotation',$mode)|Out-Null; Refresh-UnifiedSnapshot; Update-UnifiedCliMenu } catch { Show-UnifiedError $_ }
     }
     $ctx.MenuItems.Add($script:CliRotationItem)|Out-Null
+    $script:CliFailoverItem=New-NativeItem (T 'menu.cliFailover') {
+        try { $mode=if ($script:UnifiedSnapshot.rotation.accountFailover -ne $false) {'off'} else {'on'}; Invoke-UnifiedCommand @('failover',$mode)|Out-Null; Refresh-UnifiedSnapshot; Update-UnifiedCliMenu } catch { Show-UnifiedError $_ }
+    }
+    $script:CliFailoverItem.Checked = $script:UnifiedSnapshot.rotation.accountFailover -ne $false
+    $ctx.MenuItems.Add($script:CliFailoverItem)|Out-Null
     $ctx.MenuItems.Add((New-NativeItem (T 'menu.jobs') { try { Show-UnifiedJobs } catch { Show-UnifiedError $_ } }))|Out-Null
 
     # 3. Usage & management section

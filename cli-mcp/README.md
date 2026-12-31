@@ -96,7 +96,24 @@ During a run, actual `AGY_ERROR`, native error events and the agent error log of
 
 You can check manually with `gemini_quota` or the tray's quota check for a selected account. Account status shows the last actual remaining fraction and when it was checked. In-use accounts are marked as cached. A failed check or unknown response format leaves the remaining quota as `unknown`, and the decision is made from actual run errors.
 
-If an initial failure produced neither a conversation ID nor any tool execution, it is retried with the original instruction. If tools ran but there is no conversation ID, it is not repeated automatically. Authentication failures, general errors and unsupported accounts do not rotate automatically.
+If an initial failure produced neither a conversation ID nor any tool execution, it is retried with the original instruction. If tools ran but there is no conversation ID, it is not repeated automatically.
+
+### When the running account dies
+
+With `accountFailover` on (the default; tray menu or `gemini_rotation account_failover`), a job also moves to the next account and continues the exact conversation when its account dies for a reason other than quota:
+
+| What happened | Account afterwards | Limit per job |
+| --- | --- | --- |
+| Sign-in lost (`invalid_grant`, re-authentication, eligibility check failed) | needs sign-in, out of the pool | every account once |
+| `UNSUPPORTED_CLIENT` / not eligible | marked unsupported | every account once |
+| The CLI crashed (non-zero exit), or its saved account could not be opened | unchanged | `maxFailureSwitches` (2) |
+| No output for `stallSeconds` (900); the CLI is stopped | unchanged | `maxFailureSwitches` (2) |
+
+Crashes and stalls may not be the account's fault, so they spend a small budget instead of cooling the account down. A zero-exit result with denied permissions, an empty answer or no final result is still reported as a failure and is not retried. `failover: false` or `auto_rotate: false` on a job keeps it on its account. Each switch is recorded in the job's `accountFailures`.
+
+### antigravity-crew
+
+`scripts/antigravity-crew.mjs` is a command-line client for the same daemon, made for Claude Code and other agents that cannot keep an MCP connection: `start`, `wait`, `list`, `status`, `result`, `tail`, `send`, `resume`, `cancel`, `accounts`, `doctor`. Its jobs belong to the Owner `antigravity-crew` and appear in the tray's job window. `install-skill` writes `~/.claude/skills/antigravity-crew/SKILL.md` with this checkout's path.
 
 When all accounts are exhausted or the switch limit is exceeded, it stops with `quota_exhausted`. The default switch limit is 20 and each account is tried once. If the replacement account is busy, it waits within the original job deadline. Aborting a job also blocks further switches.
 

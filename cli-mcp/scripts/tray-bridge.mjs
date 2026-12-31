@@ -75,6 +75,10 @@ try {
       result = catalog.setIdeAutoSwitch(args[0] === 'on');
       break;
     case 'rotation': result = store.setPolicy({ enabled: args[0] === 'on' }); break;
+    case 'failover':
+      if (!['on', 'off'].includes(args[0])) throw new Error('Use failover on or off.');
+      result = store.setPolicy({ accountFailover: args[0] === 'on' });
+      break;
     case 'enabled': result = store.setEnabled(args[0], args[1] === 'true'); break;
     case 'cooldown-clear': result = store.clearCooldown(args[0]); break;
     case 'archive-cli': result = store.remove(args[0]); break;

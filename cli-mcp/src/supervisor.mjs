@@ -113,6 +113,10 @@ export function summarizeJob(job) {
     accountAttempts: job.accountAttempts ?? [],
     automaticAccountSwitching: job.autoRotate ?? false,
     maxAccountSwitches: job.maxAccountSwitches ?? 0,
+    accountFailover: job.failover ?? false,
+    failureSwitches: job.failureSwitches ?? 0,
+    accountFailures: job.accountFailures ?? [],
+    stallSeconds: job.stallSeconds ?? 0,
     waitingReason: job.waitingReason ?? null,
     sessionRootJobId: job.sessionRootJobId ?? job.jobId,
     model: job.model || GEMINI_MODEL,
@@ -335,7 +339,7 @@ export class GeminiCliSupervisor extends EventEmitter {
     } finally { if (lease) finishAgy(this.accounts, lease); }
   }
 
-  createJob({ cwd, prompt, title, model, accountId, timeoutSeconds = 21600, maxAccountSwitches, autoRotate, approvalMode = "yolo", ownerId, ownerLabel, group, validateOnly = false }) {
+  createJob({ cwd, prompt, title, model, accountId, timeoutSeconds = 21600, maxAccountSwitches, autoRotate, failover, stallSeconds, approvalMode = "yolo", ownerId, ownerLabel, group, validateOnly = false }) {
     model = this.resolveModel(model);
     const cli = this.runtime === 'agy' ? agyCommand().command : resolveGeminiCli();
     if (!cli || !existsSync(cli)) throw new Error("CLI is not installed. Run scripts/install-agy.ps1 for Antigravity CLI.");
@@ -348,6 +352,7 @@ export class GeminiCliSupervisor extends EventEmitter {
     autoRotate ??= policy.enabled;
     maxAccountSwitches ??= policy.maxAccountSwitches;
     if (typeof autoRotate !== 'boolean' || !Number.isInteger(maxAccountSwitches) || maxAccountSwitches < 0 || maxAccountSwitches > 100) throw new Error('Invalid account rotation options.');
+    ({ failover, stallSeconds } = this.failoverOptions({ failover, stallSeconds }));
     const account = this.chooseAccount(accountId, autoRotate, model);
     this.assertProject(projectDir);
     if (validateOnly) return { valid: true };
@@ -377,7 +382,7 @@ export class GeminiCliSupervisor extends EventEmitter {
       accountId: account.id,
       initialAccountId: account.id,
       ownerId, ownerLabel, group,
-      autoRotate, maxAccountSwitches,
+      autoRotate, maxAccountSwitches, failover, stallSeconds, failureSwitches: 0,
       accountSwitches: 0,
       accountAttempts: [],
       triedAccountIds: [],
@@ -427,6 +432,7 @@ export class GeminiCliSupervisor extends EventEmitter {
     const approvalMode = options.approvalMode ?? parent.approvalMode ?? "yolo";
     if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 86400) throw new Error("timeout_seconds must be between 1 and 86400.");
     if (!["default", "auto_edit", "yolo", "plan"].includes(approvalMode)) throw new Error("approval_mode must be default, auto_edit, yolo, or plan.");
+    const { failover, stallSeconds } = this.failoverOptions({ failover: options.failover ?? parent.failover, stallSeconds: options.stallSeconds ?? parent.stallSeconds });
     const childId = randomUUID();
     const jobDir = path.join(this.jobsDir, childId);
     mkdirSync(jobDir, { recursive: true });
@@ -452,7 +458,7 @@ export class GeminiCliSupervisor extends EventEmitter {
       accountId: account.id,
       initialAccountId: account.id,
       ownerId: parent.ownerId, ownerLabel: parent.ownerLabel, group: options.group ?? parent.group,
-      autoRotate: autoRotate && parent.homeDir === managedHome, maxAccountSwitches,
+      autoRotate: autoRotate && parent.homeDir === managedHome, maxAccountSwitches, failover, stallSeconds, failureSwitches: 0,
       accountSwitches: 0, accountAttempts: [],
       triedAccountIds: [],
       attemptCount: 0,
@@ -472,6 +478,15 @@ export class GeminiCliSupervisor extends EventEmitter {
     this.publish(job);
     this.pumpQueue();
     return { ...summarizeJob(job), continuedFromJobId: parent.jobId, mode: "session" };
+  }
+
+  failoverOptions({ failover, stallSeconds } = {}) {
+    const policy = this.accounts.policy();
+    failover ??= policy.accountFailover;
+    stallSeconds ??= policy.stallSeconds;
+    if (typeof failover !== 'boolean') throw new Error('failover must be a boolean.');
+    if (!Number.isInteger(stallSeconds) || stallSeconds < 0 || stallSeconds > 86400) throw new Error('stall_seconds must be between 0 and 86400.');
+    return { failover, stallSeconds };
   }
 
   pumpQueue() {
@@ -521,7 +536,13 @@ export class GeminiCliSupervisor extends EventEmitter {
   async runJob(job) {
     job.startedAt ||= isoNow();
     while (!job.cancelRequested && Date.now() < job.deadlineAt) {
-      const account = this.requireReadyAccount(job.accountId, job.model);
+      let account;
+      try { account = this.requireReadyAccount(job.accountId, job.model); }
+      catch (error) {
+        // The account lost its sign-in while the job waited or between attempts.
+        if (await this.failoverAccount(job, null, 'authentication', safeError(error))) continue;
+        throw error;
+      }
       if (!account.available) {
         if (!await this.rotateAccount(job)) { job.state = 'quota_exhausted'; job.lastError = 'The queued account became unavailable and no permitted replacement is available.'; break; }
         continue;
@@ -533,7 +554,7 @@ export class GeminiCliSupervisor extends EventEmitter {
       job.accountAttempts.push(attempt);
       this.publish(job);
       const prompt = job.attemptCount > 1 && job.sessionId
-        ? 'Continue the interrupted task from this exact saved session. The supervisor restarted the CLI after account quota or credential renewal. Inspect the current project state before further actions, preserve completed work, and finish only what remains. Original instruction:\n\n' + job.prompt
+        ? 'Continue the interrupted task from this exact saved session. The supervisor restarted the CLI on an account after a quota, sign-in, crash or stall problem, or after a credential renewal. Inspect the current project state before further actions, preserve completed work, and finish only what remains. Original instruction:\n\n' + job.prompt
         : job.prompt;
       const result = await this.runAttempt(job, prompt);
       if (job.quotaBeforeRun) attempt.quotaBeforeRun = job.quotaBeforeRun;
@@ -577,11 +598,19 @@ export class GeminiCliSupervisor extends EventEmitter {
           } else continue;
         } else if (classified.kind === 'provider_unsupported') {
           this.accounts.markProviderUnsupported(account.id, this.runtime);
+          if (await this.failoverAccount(job, attempt, 'provider_unsupported', failureMessage)) continue;
           job.state = 'provider_unsupported'; job.lastError = `Google returned UNSUPPORTED_CLIENT for ${this.runtime}. This account or CLI is not eligible; quota rotation cannot resolve it. ${tail(failureMessage, 1200)}`;
         } else if (classified.kind === 'authentication') {
           this.accounts.markAuthRequired(account.id);
+          if (await this.failoverAccount(job, attempt, 'authentication', failureMessage)) continue;
           job.state = 'authentication_required'; job.lastError = `Google sign-in must be completed again for ${account.id}. Run npm run login -- --account ${account.id}. ${tail(failureMessage, 1200)}`;
-        } else { job.state = 'failed'; job.lastError = tail(failureMessage, 2000); }
+        } else {
+          // A crashed, stalled or unpreparable account run: the CLI itself died, not the task.
+          const died = result.stalled ? 'stalled' : result.prepareFailed ? 'prepare_failed' : result.generationStarted && result.exitCode !== 0 ? 'crashed' : null;
+          if (died) attempt.failureKind = died;
+          if (died && await this.failoverAccount(job, attempt, died, failureMessage)) continue;
+          job.state = 'failed'; job.lastError = tail(result.stalled ? `The CLI produced no output for ${job.stallSeconds} seconds and was stopped. ${failureMessage}` : failureMessage, 2000);
+        }
       }
       break;
     }
@@ -592,8 +621,25 @@ export class GeminiCliSupervisor extends EventEmitter {
     this.publish(job);
   }
 
-  async rotateAccount(job) {
-    if (!job.autoRotate || !job.sessionHomeManaged || !this.accounts.policy().enabled || job.accountSwitches >= job.maxAccountSwitches) return false;
+  async failoverAccount(job, attempt, kind, message) {
+    const policy = this.accounts.policy();
+    if (!job.failover || !policy.accountFailover) return false;
+    // Without a saved conversation, a run that already used tools cannot be resumed safely.
+    if (!job.sessionId && job.toolsExecuted) return false;
+    const budgeted = !['authentication', 'provider_unsupported'].includes(kind);
+    if (budgeted && (job.failureSwitches || 0) >= policy.maxFailureSwitches) return false;
+    const from = job.accountId;
+    if (!await this.rotateAccount(job, { failure: true })) return false;
+    if (budgeted) job.failureSwitches = (job.failureSwitches || 0) + 1;
+    job.accountFailures = [...(job.accountFailures || []), { accountId: from, nextAccountId: job.accountId, kind, at: isoNow(), error: tail(String(message || ''), 300) }];
+    if (attempt) attempt.failedOverTo = job.accountId;
+    this.publish(job);
+    return true;
+  }
+
+  async rotateAccount(job, { failure = false } = {}) {
+    const policy = this.accounts.policy();
+    if (!job.autoRotate || !job.sessionHomeManaged || !(failure ? policy.accountFailover : policy.enabled) || job.accountSwitches >= job.maxAccountSwitches) return false;
     job.state = 'switching_account';
     this.publish(job);
     while (!job.cancelRequested && Date.now() < job.deadlineAt) {
@@ -616,12 +662,14 @@ export class GeminiCliSupervisor extends EventEmitter {
 
   async runAttempt(job, prompt) {
     let lease;
+    try { this.assertProject(job.cwd); }
+    catch (error) { return { exitCode: -1, finalStatus: "error", errorText: safeError(error), stderrTail: "", timedOut: false, aborted: false }; }
     try {
-      this.assertProject(job.cwd);
       if (this.runtime === 'agy') lease = await prepareAgy(this.accounts, job.accountId, job.homeDir, job.model);
       else { ensureGoogleLoginSettings(job.homeDir); lease = await this.accounts.prepare(job.accountId, { home: job.homeDir }); }
     } catch (error) {
-      return { exitCode: -1, finalStatus: "error", errorText: safeError(error), stderrTail: "", timedOut: false, aborted: false };
+      // The saved account could not be opened (vault, token or profile problem).
+      return { exitCode: -1, finalStatus: "error", errorText: safeError(error), stderrTail: "", timedOut: false, aborted: false, prepareFailed: true };
     }
     const redact = credentialRedactor(lease.profile);
     try {
@@ -691,6 +739,12 @@ export class GeminiCliSupervisor extends EventEmitter {
       let renewCredential = false;
       let usage = null;
       let liveQuota = null, currentProviderError = false, responseCompleted = false;
+      let stalled = false, lastActivity = Date.now();
+      const stallMs = (job.stallSeconds || 0) * 1000;
+      const stallTimer = stallMs ? setInterval(() => {
+        if (Date.now() - lastActivity < stallMs) return;
+        stalled = true; killTree(child.pid); try { child.kill(); } catch {}
+      }, Math.min(1000, stallMs)) : null;
       const observeProviderError = (value, source) => {
         if (!value || finalStatus === 'success') return;
         currentProviderError = true;
@@ -744,6 +798,7 @@ export class GeminiCliSupervisor extends EventEmitter {
           const size = statSync(nativeLog).size;
           if (size < logOffset) { logOffset = 0; logBuffer = ''; }
           if (size === logOffset) return;
+          lastActivity = Date.now();
           const fd = openSync(nativeLog, 'r'); const data = Buffer.alloc(Math.min(size - logOffset, 128 * 1024));
           try { logOffset += readSync(fd, data, 0, data.length, logOffset); } finally { closeSync(fd); }
           logBuffer += data.toString('utf8');
@@ -754,6 +809,7 @@ export class GeminiCliSupervisor extends EventEmitter {
       child.stdout.setEncoding("utf8");
       child.stderr.setEncoding("utf8");
       child.stdout.on("data", (chunk) => {
+        lastActivity = Date.now();
         stdoutBuffer += chunk;
         let lineEnd;
         while ((lineEnd = stdoutBuffer.indexOf("\n")) >= 0) {
@@ -769,6 +825,7 @@ export class GeminiCliSupervisor extends EventEmitter {
         }
       });
       child.stderr.on("data", (chunk) => {
+        lastActivity = Date.now();
         stderrBuffer += chunk;
         let newline;
         while ((newline = stderrBuffer.indexOf("\n")) >= 0) {
@@ -784,6 +841,7 @@ export class GeminiCliSupervisor extends EventEmitter {
         clearTimeout(timer);
         clearTimeout(renewalTimer);
         clearInterval(logTimer);
+        clearInterval(stallTimer);
         this.children.delete(job.jobId);
         job.processId = null;
         if (stderrBuffer) {
@@ -811,7 +869,8 @@ export class GeminiCliSupervisor extends EventEmitter {
         resolve({
           exitCode: typeof code === "number" ? code : -1,
           finalStatus,
-          errorText: errorText || liveQuota || code !== 0 || finalStatus === 'error' ? combinedError : '',
+          errorText: errorText || liveQuota || code !== 0 || finalStatus === 'error' || stalled ? combinedError || (stalled ? 'The CLI stopped producing output.' : '') : '',
+          stalled: stalled && !timedOut && !aborted && !renewCredential && !liveQuota,
           stderrTail,
           timedOut,
           aborted,
@@ -859,7 +918,7 @@ export class GeminiCliSupervisor extends EventEmitter {
     const parent = this.jobs.get(jobId);
     if (!parent || !TERMINAL.has(parent.state)) throw new Error('gemini_retry requires a finished job.');
     const prompt = options.prompt || readFileSync(path.join(this.jobsDir, jobId, 'prompt.txt'), 'utf8');
-    const job = this.createJob({ cwd: parent.cwd, prompt, model: options.model ?? parent.model, title: options.title || `${parent.title} retry`, accountId: options.accountId, autoRotate: options.autoRotate ?? parent.autoRotate, maxAccountSwitches: options.maxAccountSwitches ?? parent.maxAccountSwitches, timeoutSeconds: options.timeoutSeconds ?? parent.timeoutSeconds, approvalMode: options.approvalMode ?? parent.approvalMode, ownerId: parent.ownerId, ownerLabel: parent.ownerLabel, group: parent.group });
+    const job = this.createJob({ cwd: parent.cwd, prompt, model: options.model ?? parent.model, title: options.title || `${parent.title} retry`, accountId: options.accountId, autoRotate: options.autoRotate ?? parent.autoRotate, maxAccountSwitches: options.maxAccountSwitches ?? parent.maxAccountSwitches, timeoutSeconds: options.timeoutSeconds ?? parent.timeoutSeconds, approvalMode: options.approvalMode ?? parent.approvalMode, failover: options.failover ?? parent.failover, stallSeconds: options.stallSeconds ?? parent.stallSeconds, ownerId: parent.ownerId, ownerLabel: parent.ownerLabel, group: parent.group });
     this.jobs.get(job.jobId).parentJobId = jobId; this.persist();
     return { ...this.getJob(job.jobId), mode: 'fresh-session' };
   }

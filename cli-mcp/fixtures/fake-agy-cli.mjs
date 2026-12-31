@@ -37,6 +37,13 @@ writeFileSync(sessionFile, JSON.stringify({ id, progress: 'first-step-completed'
 const emit = event => process.stdout.write(JSON.stringify(event) + '\n');
 emit({ event: 'init', conversation_id: id, init: { cwd: process.cwd(), model: get('--model'), permission_mode: get('--mode') } });
 const mode = process.env.GEMINI_SUPERVISOR_TEST_MODE || 'quota-once';
+// Accounts listed here die mid-run after real work: the CLI crashes, or hangs silently.
+if ((process.env.GEMINI_SUPERVISOR_TEST_DEAD_EMAILS || '').split(',').includes(claims.email)) {
+  writeFileSync(path.join(process.cwd(), 'completed-work.txt'), 'preserve AGY completed work');
+  emit({ event: 'step_update', step_update: { step_type: 'write_to_file', conversation_id: id, state: 'DONE' } });
+  if (process.env.GEMINI_SUPERVISOR_TEST_DEAD_KIND === 'hang') setInterval(() => {}, 1000);
+  else { process.stderr.write('fatal: agy crashed\n'); process.exitCode = 3; setTimeout(() => process.exit(3), 50); }
+} else
 if (mode === 'permission-denied') {
   emit({ event: 'step_update', step_update: { step_type: 'tool', tool_name: 'run_command', conversation_id: id, state: 'ERROR', tool_info: { error: { type: 'TOOL_ERROR', message: 'permission check failed: user denied permission to run command' } } } });
   emit({ event: 'result', result: { status: 'SUCCESS', conversation_id: id, response: '', denied_actions: [{ action: 'command', display_name: 'RunCommand' }] } });

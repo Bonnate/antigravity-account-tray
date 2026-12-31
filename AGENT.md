@@ -48,6 +48,8 @@ flowchart TD
 ### [Service 2] Antigravity CLI and Codex MCP server (`cli-mcp/`)
 - **Structure**: runs on the pinned official `agy` 1.2.14 binary and Node.js daemons (`daemon.mjs`, `server.mjs`).
 - **Multi-account pooling and automatic failover**: if the remaining quota drops to 5% or less, or runs out, while you work in Codex or the CLI, it automatically switches to the next valid account and resumes the session.
+- **Account failover**: when the account running a CLI job dies for another reason (lost sign-in or eligibility, UNSUPPORTED_CLIENT, a CLI crash, or no output for `stallSeconds`), the job continues the exact conversation on the next account. Crashes and stalls spend at most `maxFailureSwitches` per job. CLI only; the IDE is untouched.
+- **antigravity-crew**: `cli-mcp/scripts/antigravity-crew.mjs` is a command-line client of the same daemon for Claude Code (skill template `cli-mcp/skills/antigravity-crew/SKILL.md`, installed with `install-skill`).
 - **Account removal and archiving**: provides both `archive-cli`, which removes an account only from the CLI list while keeping the IDE profile, and full deletion.
 
 ---

@@ -70,6 +70,9 @@ For how exhaustion is determined and conversations are resumed, see the [CLI/MCP
   - Gemini CLI and Antigravity have separate account selection and storage. Imported tokens are refreshed with their original issuing app; actual account permissions and model access are checked when the CLI runs.
   - Even many accounts (7 or more) can be backed up to a ZIP with a single export, without signing in to each again.
   - The different token storage of Windows (DPAPI) and macOS (login keychain) is converted automatically to a standard `token.json`, so **a backup exported on Windows can be imported on a Mac (and vice versa)** to move to another machine.
+- **antigravity-crew (CLI background jobs for Claude Code)**:
+  - `cli-mcp/scripts/antigravity-crew.mjs` starts Antigravity CLI jobs in the shared daemon, so they keep running when the calling agent or its shell goes away; `wait`, `result`, `tail`, `send`, `resume` and `cancel` pick them up later. `node cli-mcp/scripts/antigravity-crew.mjs install-skill` registers the Claude Code skill.
+  - When the account running a CLI job dies (quota, lost sign-in, ineligible account, a crash, or no output for 15 minutes), the job continues in the same conversation on the next account and finishes there. Tray menu: **Finish CLI jobs on the next account when an account dies**. This applies to CLI jobs only, not to the IDE.
 - **Native UI and Google "G" logo**:
   - Windows: tray menu with native rounded corners following the system theme + multi-size ICO
   - macOS: native menu bar app + PNG icon

@@ -42,7 +42,18 @@ if (mode !== "no-session" && !(mode === 'quota-before-init' && attempt === 1)) {
   writeFileSync(sessionFile, JSON.stringify({ id: 'test-google-session', progress: 'completed-first-step' }));
   process.stdout.write(`${JSON.stringify({ type: "init", session_id: "test-google-session" })}\n`);
 }
-if (mode === "hang") {
+// Accounts listed here die during the run: after real work, the CLI hangs, crashes,
+// loses its sign-in or is rejected, depending on GEMINI_SUPERVISOR_TEST_DEAD_KIND.
+const dead = (process.env.GEMINI_SUPERVISOR_TEST_DEAD_EMAILS || '').split(',').includes(email);
+const deadKind = process.env.GEMINI_SUPERVISOR_TEST_DEAD_KIND || 'crash';
+if (dead) {
+  writeFileSync(path.join(process.cwd(), 'completed-work.txt'), 'preserve this completed work');
+  process.stdout.write(`${JSON.stringify({ type: 'tool_use', tool_name: 'write_file' })}\n`);
+  if (deadKind === 'hang') setInterval(() => {}, 1000);
+  else if (deadKind === 'auth') { process.stdout.write(`${JSON.stringify({ type: 'result', status: 'error', error: { type: 'invalid_grant', message: 'Google authentication failed' } })}\n`); process.exitCode = 1; }
+  else if (deadKind === 'unsupported') { process.stdout.write(`${JSON.stringify({ type: 'result', status: 'error', error: { type: 'IneligibleTierError', message: 'UNSUPPORTED_CLIENT' } })}\n`); process.exitCode = 1; }
+  else { process.stderr.write('fatal: the CLI process crashed\n'); process.exit(3); }
+} else if (mode === "hang") {
   setInterval(() => {}, 1000);
 } else if (mode === "auth") {
   process.stdout.write(`${JSON.stringify({ type: "result", status: "error", error: { type: "invalid_grant", message: "Google authentication failed" } })}\n`);
